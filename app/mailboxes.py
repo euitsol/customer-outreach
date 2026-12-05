@@ -121,9 +121,8 @@ def eligible(session, campaign):
 # ---------------------------------------------------------------------- daily limits and rotation
 
 def sent_today(session, s):
-    """{mailbox_id: emails sent from it since local midnight}: campaign emails, one-to-one emails and
-    warm-up emails, so a mailbox's limit covers everything it sends."""
-    from app.models import WarmupEmail
+    """{mailbox_id: emails sent from it since local midnight}: campaign and one-to-one emails. Warm-up emails
+    are separate (they never use up the limit)."""
     since = app_settings.local_midnight_utc(s)
     out = dict(session.query(Message.mailbox_id, func.count(Message.id))
                .filter(Message.status == "sent", Message.mailbox_id.isnot(None), Message.sent_at >= since)
@@ -137,11 +136,6 @@ def sent_today(session, s):
                       .group_by(func.lower(ConversationMessage.sender))):
         if sender in by_email:
             out[by_email[sender]] = out.get(by_email[sender], 0) + n
-    for mb_id, n in (session.query(WarmupEmail.mailbox_id, func.sum(WarmupEmail.recipient_count))
-                     .filter(WarmupEmail.direction == "out", WarmupEmail.status == "sent",
-                             WarmupEmail.sent_at >= since)
-                     .group_by(WarmupEmail.mailbox_id)):
-        out[mb_id] = out.get(mb_id, 0) + int(n or 0)
     return out
 
 

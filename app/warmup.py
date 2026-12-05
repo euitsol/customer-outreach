@@ -3,7 +3,8 @@
 Two parts, switched on per mailbox (Workspace > Warm-up):
 
 * **Volume ramp**: the mailbox's daily limit starts low and grows every day up to a target
-  (`mailboxes.ramp_limit`). Everything the mailbox sends counts: campaign, one-to-one and warm-up emails.
+  (`mailboxes.ramp_limit`). Campaign and one-to-one emails count toward it; warm-up emails don't (they have
+  their own daily range and are never held back by the limit).
   An automatic brake takes a few days of growth back when the mailbox's bounce or unsubscribe rate over
   the last 7 days gets too high (`brake`).
 * **Warm-up emails to seed addresses**: every day each mailbox picks a random number of warm-up emails
@@ -217,18 +218,34 @@ def public_text(t):
 
 # ---------------------------------------------------------------------- planning and sending
 
-def _recipient_count(s, seeds_n, budget, rng):
+def _recipient_count(s, seeds_n, rng):
     """How many seeds go on one email: usually 1, sometimes 2..warmup_max_recipients."""
-    most = min(max(1, s["warmup_max_recipients"]), seeds_n, budget)
+    most = min(max(1, s["warmup_max_recipients"]), seeds_n)
     if most >= 2 and rng.randint(1, 100) <= s["warmup_multi_pct"]:
         return rng.randint(2, most)
     return 1
 
 
+def _sent_new_today(session, mb, s, now):
+    return (session.query(func.count(WarmupEmail.id))
+            .filter(WarmupEmail.mailbox_id == mb.id, WarmupEmail.kind == "new", WarmupEmail.status == "sent",
+                    WarmupEmail.sent_at >= app_settings.local_midnight_utc(s, now)).scalar() or 0)
+
+
+def replan(session, reason="Re-planned after a settings change."):
+    """Plan today again on the next cycle: today's not-yet-sent new emails are dropped and every mailbox plans
+    the rest of the day afresh (answers to seeds stay). Returns how many emails were dropped. No commit."""
+    dropped = (session.query(WarmupEmail).filter(WarmupEmail.status == "planned", WarmupEmail.kind == "new")
+               .update({WarmupEmail.status: "skipped", WarmupEmail.error: reason}, synchronize_session=False))
+    session.query(Mailbox).update({Mailbox.warmup_planned_on: None}, synchronize_session=False)
+    return dropped
+
+
 def plan_day(session, mb, s, now=None, rng=random):
     """Plan today's warm-up emails for one mailbox (once per local day): a random number between the minimum
-    and maximum, at random times within the warm-up hours, each to one seed or sometimes several. All the
-    recipients together never exceed the mailbox's limit today. Returns how many emails were planned. No commit."""
+    and maximum, at random times within the warm-up hours, each to one seed or sometimes several. Warm-up emails
+    are separate from the mailbox's daily limit. New emails already sent today (before a re-plan) are taken off.
+    Returns how many emails were planned. No commit."""
     now = now or utcnow()
     today = app_settings.local_today(s, now)
     if mb.warmup_planned_on == today:
@@ -240,19 +257,12 @@ def plan_day(session, mb, s, now=None, rng=random):
     if not _sending_day(s, today):
         return 0
     lo, hi = sorted((max(0, s["warmup_min_per_day"]), max(0, s["warmup_max_per_day"])))
-    n = rng.randint(lo, hi)
+    n = rng.randint(lo, hi) - _sent_new_today(session, mb, s, now)
     start, end = window_utc(s, today)
     earliest = max(start, now + timedelta(minutes=2))
     if n <= 0 or earliest >= end:
         return 0
-    budget = mailboxes.limit_today(mb, s, today) or 10 ** 6
-    groups = []
-    for _ in range(n):
-        if budget <= 0:
-            break
-        k = _recipient_count(s, len(seeds), budget, rng)
-        groups.append(rng.sample(seeds, k))
-        budget -= k
+    groups = [rng.sample(seeds, _recipient_count(s, len(seeds), rng)) for _ in range(n)]
     span = (end - earliest).total_seconds()
     times = sorted(earliest + timedelta(seconds=rng.uniform(0, span)) for _ in groups)
     sender_full, sender_first = persona(mb)
@@ -267,15 +277,13 @@ def plan_day(session, mb, s, now=None, rng=random):
     return len(groups)
 
 
-def _skip_reason(row, mb, counts, s, now):
+def _skip_reason(row, mb, s, now):
     if row.scheduled_at and row.scheduled_at < now - timedelta(hours=12):
         return "Not sent in time (the worker was not running)."
     if mb.status != "active" or not mailer.smtp_creds(mb):
         return "The mailbox is disabled or not set up."
     if not mb.warmup_seed:
         return "Warm-up emails were switched off for this mailbox."
-    if not mailboxes.has_room(mb, counts, s, need=max(1, row.recipient_count or 1)):
-        return "The mailbox reached today's limit."
     return None
 
 
@@ -287,11 +295,10 @@ def send_due(session, s, now=None, batch=10):
             .order_by(WarmupEmail.scheduled_at, WarmupEmail.id).limit(batch).all())
     if not rows:
         return 0
-    counts = mailboxes.sent_today(session, s)
     sent = 0
     for row in rows:
         mb = row.mailbox
-        reason = _skip_reason(row, mb, counts, s, now)
+        reason = _skip_reason(row, mb, s, now)
         if reason:
             row.status, row.error = "skipped", reason
             session.commit()
@@ -315,7 +322,6 @@ def send_due(session, s, now=None, batch=10):
             continue
         row.status, row.sent_at, row.message_id, row.error = "sent", now, new_id, None
         row.thread_id = row.thread_id or new_id
-        counts[mb.id] = counts.get(mb.id, 0) + len(to)
         sent += 1
         session.commit()
         print(f"warm-up sent {mb.email} -> {', '.join(to)} ({row.kind})", flush=True)
@@ -423,18 +429,54 @@ def brake(session, s, now=None):
 
 # ---------------------------------------------------------------------- worker entry point
 
-def run(session, now=None):
-    """One warm-up cycle: brake check, plan today's emails, send what is due. Commits."""
-    s = app_settings.load(session)
+def _status(session, s, now):
+    """Why the warm-up is or isn't sending right now, in plain words (shown on the Warm-up page)."""
     if s["sending_paused"]:
-        return 0
+        return "Paused: 'Pause all sending' is on in Sending settings."
+    if not active_seeds(session):
+        return "Waiting: add at least one seed address."
+    if not session.query(Mailbox).filter(Mailbox.status == "active", Mailbox.warmup_seed == True).count():  # noqa: E712
+        return "Waiting: switch on warm-up emails for a mailbox (Set up)."
+    today = app_settings.local_today(s, now)
+    if not _sending_day(s, today):
+        return "Weekend: 'Weekdays only' is on, warm-up emails start again on Monday."
+    start, end = window_utc(s, today)
+    if now < start:
+        return f"Before the warm-up hours: today's emails go out between {s['warmup_hours_start']} and {s['warmup_hours_end']}."
+    if now >= end:
+        return f"After the warm-up hours ({s['warmup_hours_end']}): the next emails are planned tomorrow."
+    planned = session.query(func.count(WarmupEmail.id)).filter(WarmupEmail.status == "planned").scalar() or 0
+    return f"Running: {planned} warm-up email{'s' if planned != 1 else ''} scheduled for later today."
+
+
+def run(session, now=None):
+    """One warm-up cycle: brake check, plan today's emails, send what is due, note the status. Commits."""
+    s = app_settings.load(session)
     now = now or utcnow()
-    brake(session, s, now)
-    for mb in session.query(Mailbox).filter(Mailbox.status == "active", Mailbox.warmup_seed == True):  # noqa: E712
-        if mailer.smtp_creds(mb):
-            plan_day(session, mb, s, now)
+    sent = 0
+    if not s["sending_paused"]:
+        brake(session, s, now)
+        for mb in session.query(Mailbox).filter(Mailbox.status == "active", Mailbox.warmup_seed == True):  # noqa: E712
+            if mailer.smtp_creds(mb):
+                plan_day(session, mb, s, now)
+        session.commit()
+        sent = send_due(session, s, now)
+    app_settings.put(session, "warmup_status", _status(session, s, now))
+    app_settings.put(session, "warmup_last_run", now.isoformat(timespec="seconds"))
     session.commit()
-    return send_due(session, s, now)
+    return sent
+
+
+def worker_state(session, now=None):
+    """(last run as naive UTC or None, status text, running?) for the Warm-up page."""
+    now = now or utcnow()
+    raw = app_settings.get_raw(session, "warmup_last_run")
+    try:
+        last = datetime.fromisoformat(raw) if raw else None
+    except ValueError:
+        last = None
+    running = bool(last and now - last < timedelta(minutes=5))
+    return last, app_settings.get_raw(session, "warmup_status") or "", running
 
 
 # ---------------------------------------------------------------------- panel / settings
@@ -473,6 +515,10 @@ SETTING_RULES = [  # key, label, lowest, highest
 ]
 
 
+PLAN_KEYS = {"warmup_min_per_day", "warmup_max_per_day", "warmup_hours_start", "warmup_hours_end",
+             "warmup_weekdays_only", "warmup_multi_pct", "warmup_max_recipients"}
+
+
 def save_settings(session, data, actor=None):
     """Validate and store the warm-up settings. Raises ValueError. No commit."""
     s = app_settings.load(session)
@@ -491,6 +537,8 @@ def save_settings(session, data, actor=None):
     app_settings.save_many(session, values)
     if changed:
         audit.record(session, actor, "update", "warmup_settings", None, changed)
+    if set(changed) & PLAN_KEYS:
+        replan(session)
     return changed
 
 
@@ -518,6 +566,8 @@ def save_mailbox(session, mb, data, actor=None):
         mb.warmup_start_limit, mb.warmup_increase, mb.warmup_target, mb.warmup_start_date = start, inc, target, day
         if not mb.warmup_enabled:
             mb.warmup_note = None
+    if seed and not mb.warmup_seed:
+        mb.warmup_planned_on = None                    # plan today straight away
     mb.warmup_enabled, mb.warmup_seed = ramp, seed
     if not seed:
         for row in session.query(WarmupEmail).filter(WarmupEmail.mailbox_id == mb.id,

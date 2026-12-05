@@ -34,7 +34,8 @@ def db():
     s.query(WarmupText).delete()
     for k in list(warmup.SETTING_RULES):
         app_settings.put(s, k[0], None)
-    for k in ("warmup_hours_start", "warmup_hours_end", "warmup_weekdays_only", "warmup_brake_day"):
+    for k in ("warmup_hours_start", "warmup_hours_end", "warmup_weekdays_only", "warmup_brake_day",
+              "warmup_status", "warmup_last_run"):
         app_settings.put(s, k, None)
     for mb in s.query(Mailbox).filter((Mailbox.warmup_enabled == True) | (Mailbox.warmup_seed == True)):  # noqa: E712
         mb.warmup_enabled = mb.warmup_seed = False
@@ -113,14 +114,19 @@ def test_ramp_full_mailbox_is_not_chosen(db):
     db.commit()
     assert mailboxes.choose(db, camp, None, s).id == mb.id
     db.add(WarmupEmail(mailbox_id=mb.id, seed_email="x@seed.test", direction="out", kind="new", status="sent",
-                         sent_at=utcnow()))
+                       sent_at=utcnow()))
+    db.commit()
+    assert mailboxes.choose(db, camp, None, s).id == mb.id                  # warm-up emails don't use up the limit
+    p, _ = people_svc.upsert(db, email=f"full{next(_n)}@lead.test")
+    conv_svc.add_message(db, conv_svc.get_or_create(db, p, "email"), direction="out", body="hi", sender=mb.email,
+                         status="sent")
     db.commit()
     assert mailboxes.choose(db, camp, None, s) is None
     assert mb.id in mailboxes.full_today(db, s) and camp.id in mailboxes.campaigns_without_room(db, s)
     assert mailboxes.choose(db, camp, None, s, enforce_limit=False).id == mb.id     # send now still works
 
 
-def test_one_to_one_and_warmup_emails_count_toward_today(db):
+def test_one_to_one_counts_toward_today_but_warmup_does_not(db):
     s = app_settings.load(db)
     mb = new_mailbox(db)
     p, _ = people_svc.upsert(db, email=f"one{next(_n)}@lead.test", first_name="One")
@@ -131,7 +137,7 @@ def test_one_to_one_and_warmup_emails_count_toward_today(db):
     db.add(WarmupEmail(mailbox_id=mb.id, seed_email="x@seed.test", direction="in", kind="inbound",
                          status="received", sent_at=utcnow()))
     db.commit()
-    assert mailboxes.sent_today(db, s)[mb.id] == 2
+    assert mailboxes.sent_today(db, s)[mb.id] == 1
 
 
 # ---------------------------------------------------------------------- planning and sending
@@ -157,12 +163,12 @@ def test_plan_day_picks_a_random_number_within_the_hours(db):
     assert warmup.plan_day(db, mb, s, MONDAY_6AM + timedelta(hours=1)) == 0       # once a day
 
 
-def test_plan_day_respects_the_ramp_and_weekdays(db):
+def test_plan_day_ignores_the_ramp_and_respects_weekdays(db):
     s = settings_with(db, warmup_min_per_day=6, warmup_max_per_day=6, warmup_weekdays_only=True, warmup_multi_pct=0)
     seeds(db, "a@seed.test", "b@seed.test")
     mb = new_mailbox(db, warmup_seed=True, warmup_enabled=True, warmup_start_date=date(2026, 12, 7),
                      warmup_start_limit=2, warmup_increase=1, warmup_target=10)
-    assert warmup.plan_day(db, mb, s, MONDAY_6AM) == 2                  # capped by today's ramp limit
+    assert warmup.plan_day(db, mb, s, MONDAY_6AM) == 6                  # the ramp limit (2) doesn't cap warm-up
     other = new_mailbox(db, warmup_seed=True)
     assert warmup.plan_day(db, other, s, datetime(2026, 12, 12, 6, 0)) == 0   # Saturday
 
@@ -202,7 +208,7 @@ def test_switched_off_or_stale_warmup_emails_are_skipped(db, outbox):
 
 # ---------------------------------------------------------------------- several recipients
 
-def test_plan_day_sometimes_writes_to_several_seeds_within_the_limit(db):
+def test_plan_day_sometimes_writes_to_several_seeds(db):
     s = settings_with(db, warmup_min_per_day=5, warmup_max_per_day=5, warmup_multi_pct=100,
                       warmup_max_recipients=3)
     seeds(db, "a@seed.test", "b@seed.test", "c@seed.test", "d@seed.test")
@@ -211,9 +217,8 @@ def test_plan_day_sometimes_writes_to_several_seeds_within_the_limit(db):
     n = warmup.plan_day(db, mb, s, MONDAY_6AM)
     db.commit()
     rows = db.query(WarmupEmail).filter_by(mailbox_id=mb.id).order_by(WarmupEmail.id).all()
-    assert len(rows) == n and 1 <= n <= 5
-    assert sum(r.recipient_count for r in rows) <= 7                  # every recipient counts toward the limit
-    assert rows[0].recipient_count >= 2
+    assert len(rows) == n == 5                                          # not cut down by the limit of 7
+    assert all(r.recipient_count >= 2 for r in rows)
     for r in rows:
         addrs = r.recipient_list
         assert len(addrs) == r.recipient_count == len(set(addrs)) <= 3 and addrs[0] == r.seed_email
@@ -221,7 +226,7 @@ def test_plan_day_sometimes_writes_to_several_seeds_within_the_limit(db):
             assert r.body.split("\n")[0].endswith("all,")             # "Hi all," for a group
 
 
-def test_group_email_goes_to_everyone_and_counts_per_recipient(db, outbox):
+def test_group_email_goes_to_everyone(db, outbox):
     s = app_settings.load(db)
     mb = new_mailbox(db, warmup_seed=True)
     a, b = seeds(db, "anna@seed.test", "bob@seed.test")
@@ -233,19 +238,68 @@ def test_group_email_goes_to_everyone_and_counts_per_recipient(db, outbox):
     (to, _, msg), = outbox
     assert to == ["anna@seed.test", "bob@seed.test"]
     assert "anna@seed.test" in msg["To"] and "bob@seed.test" in msg["To"]
-    assert mailboxes.sent_today(db, s)[mb.id] == 2
+    assert mailboxes.sent_today(db, s).get(mb.id, 0) == 0             # warm-up never uses up the limit
 
 
-def test_group_email_waits_when_the_mailbox_has_room_for_one_only(db, outbox):
+def test_warmup_emails_go_out_even_when_the_mailbox_is_full(db, outbox):
     s = app_settings.load(db)
     mb = new_mailbox(db, warmup_seed=True, daily_limit=1)
+    p, _ = people_svc.upsert(db, email=f"limit{next(_n)}@lead.test")
+    conv_svc.add_message(db, conv_svc.get_or_create(db, p, "email"), direction="out", body="hi", sender=mb.email,
+                         status="sent")
     db.add(WarmupEmail(mailbox_id=mb.id, seed_email="a@seed.test", recipients="a@seed.test, b@seed.test",
                        recipient_count=2, direction="out", status="planned", subject="x", body="x",
                        scheduled_at=utcnow() - timedelta(minutes=1)))
     db.commit()
-    assert warmup.send_due(db, s) == 0 and not outbox
-    row = db.query(WarmupEmail).filter_by(mailbox_id=mb.id).one()
-    assert row.status == "skipped" and "limit" in row.error
+    assert not mailboxes.has_room(mb, mailboxes.sent_today(db, s), s)
+    assert warmup.send_due(db, s) == 1 and len(outbox) == 1
+
+
+# ---------------------------------------------------------------------- re-planning and the status line
+
+def test_changing_the_settings_plans_today_again(db):
+    s = settings_with(db, warmup_min_per_day=3, warmup_max_per_day=3, warmup_weekdays_only=True, warmup_multi_pct=0)
+    seeds(db, "a@seed.test", "b@seed.test")
+    mb = new_mailbox(db, warmup_seed=True)
+    saturday = datetime(2026, 12, 12, 9, 0)
+    assert warmup.plan_day(db, mb, s, saturday) == 0 and mb.warmup_planned_on == date(2026, 12, 12)
+    assert "Weekend" in warmup._status(db, s, saturday)
+    warmup.save_settings(db, {"warmup_min_per_day": "3", "warmup_max_per_day": "3", "warmup_multi_pct": "0"})
+    db.commit()                                                        # weekdays only switched off
+    db.refresh(mb)
+    assert mb.warmup_planned_on is None
+    s = app_settings.load(db)
+    assert warmup.plan_day(db, mb, s, saturday) == 3
+
+
+def test_replan_keeps_what_was_sent_and_drops_the_rest(db):
+    s = settings_with(db, warmup_min_per_day=4, warmup_max_per_day=4, warmup_multi_pct=0)
+    seeds(db, "a@seed.test")
+    mb = new_mailbox(db, warmup_seed=True)
+    now = datetime(2026, 12, 7, 12, 0)
+    db.add(WarmupEmail(mailbox_id=mb.id, seed_email="a@seed.test", direction="out", kind="new", status="sent",
+                       subject="x", body="x", sent_at=now - timedelta(hours=1)))
+    db.add(WarmupEmail(mailbox_id=mb.id, seed_email="a@seed.test", direction="out", kind="new", status="planned",
+                       subject="y", body="y", scheduled_at=now + timedelta(hours=1)))
+    db.add(WarmupEmail(mailbox_id=mb.id, seed_email="a@seed.test", direction="out", kind="reply", status="planned",
+                       subject="Re: z", body="z", scheduled_at=now + timedelta(hours=1)))
+    mb.warmup_planned_on = date(2026, 12, 7)
+    db.commit()
+    assert warmup.replan(db) == 1
+    db.commit()
+    db.refresh(mb)
+    assert warmup.plan_day(db, mb, s, now) == 3                       # 4 a day, 1 already sent
+    assert db.query(WarmupEmail).filter_by(mailbox_id=mb.id, kind="reply", status="planned").count() == 1
+
+
+def test_run_writes_a_status_line(db):
+    settings_with(db, sending_paused=True)
+    try:
+        warmup.run(db)
+        last, status, running = warmup.worker_state(db)
+        assert running and "Pause all sending" in status
+    finally:
+        settings_with(db, sending_paused=False)
 
 
 # ---------------------------------------------------------------------- message library

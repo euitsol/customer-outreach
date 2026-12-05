@@ -27,18 +27,24 @@ You can use either one or both. A new mailbox should use both.
 ## How the ramp works
 
 * Today's limit = starting limit + daily increase × days since the start date, never above the target.
-* **Everything counts**: campaign emails, one-to-one emails (Inbox, person page, API, Claude) and warm-up emails.
+* **What counts**: campaign emails and one-to-one emails (Inbox, person page, API, Claude). Warm-up emails are extra: they never use up the limit and are never held back by it.
 * When the mailbox is full, campaigns wait for tomorrow or use another mailbox. One-to-one emails are never blocked.
 * If the mailbox also has a fixed daily limit on the [Mailboxes](/help/mailboxes) tab, the lower of the two applies.
 
 ## How the warm-up emails work
 
-* Each day every mailbox picks a **random number** between the minimum and maximum in **Settings** (never more than its limit today) and sends them at **random times** between the warm-up hours.
-* Most go to **one** seed address; now and then one goes to **several at once** (chance and maximum in **Settings**), greeting them with "Hi all". Every recipient counts toward the mailbox's limit for the day.
+* Each day every mailbox picks a **random number** between the minimum and maximum in **Settings** and sends them at **random times** between the warm-up hours.
+* Most go to **one** seed address; now and then one goes to **several at once** (chance and maximum in **Settings**), greeting them with "Hi all".
 * The text comes from your **message library** (below), or from built-in messages while the library is empty.
 * They are plain personal emails: no tracking, no links, no unsubscribe footer.
 * When someone in your team **answers**, the reply checker sees it (the mailbox needs IMAP) and the mailbox may write back in the same thread, after a natural delay and only during the warm-up hours. The chance and the longest thread are set in **Settings**.
 * Warm-up emails and the answers never appear in the Inbox, People, the timeline or campaign statistics.
+
+## Is it running?
+
+The line at the top of the page says what the warm-up worker is doing, checked every minute: *Running* (with how many emails are still scheduled today), *Before / After the warm-up hours*, *Weekend* (when **Weekdays only** is on), *Waiting* (no seed address, or no mailbox with warm-up emails on) or *Paused* (**Pause all sending**). If it says the worker is not running, restart the `worker` container.
+
+Changing the number per day, the hours, **Weekdays only** or the recipient settings plans today again straight away. **Plan today again** does the same by hand: emails not sent yet are replaced by a new random plan for the rest of today (emails already sent today are taken off the new number; answers to seeds stay).
 
 ## Message library
 

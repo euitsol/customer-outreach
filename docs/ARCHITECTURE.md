@@ -69,10 +69,11 @@ touches enrollments or the inbox.
 
 **Warm-up** (`warmup.run`, every minute in the worker's warm-up thread): once a day `brake` slows down a
 ramping mailbox with too many bounces / unsubscribes; `plan_day` plans each mailbox's random number of
-emails (one or several seed recipients each, all recipients within `mailboxes.limit_today`) with text from
+emails (one or several seed recipients each; separate from the mailbox's daily limit) with text from
 the `warmup_texts` library (`compose`, least-used half at random) or the built-in sentences; `send_due`
-sends what is due, one commit per email. `mailboxes.sent_today` counts campaign, one-to-one and warm-up
-emails (per recipient), so the ramp caps everything a mailbox sends.
+sends what is due, one commit per email; each cycle stores a plain-words status (`warmup_status`,
+`warmup_last_run` settings) for the page. `mailboxes.sent_today` counts campaign and one-to-one emails, so the
+ramp caps those; warm-up emails never use up the limit. Saving plan-related settings calls `replan`.
 
 **WhatsApp inbound** (`views/webhooks` → `conversations.process_whatsapp_webhook`): signature check →
 each message/status stored in `webhook_events` (unique) → message: find person by phone (or create),

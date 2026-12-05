@@ -5,8 +5,18 @@
 <div class="page-head"><div><h1>Workspace</h1><div class="sub">Warm up mailboxes: raise each one's daily volume slowly, and send a few personal emails a day to your own addresses that your team reads and answers.</div></div></div>
 {% include "workspace/_tabs.html" %}
 
+<div class="card card-pad row" style="justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+  <div><b>Warm-up worker:</b>
+    {% if worker.running %}<span>{{ worker.status }}</span> <span class="faint small">(checked {{ worker.last|dt }})</span>
+    {% elif worker.last %}<span style="color:var(--bad)">not running since {{ worker.last|dt }}.</span> <span class="small muted">Restart the <code>worker</code> container.</span>
+    {% else %}<span style="color:var(--warn)">hasn't run yet.</span> <span class="small muted">It checks once a minute; if this stays, restart the <code>worker</code> container.</span>{% endif %}
+  </div>
+  <form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="replan">
+    <button class="btn btn-sm" data-confirm="Plan today's warm-up emails again? Emails not sent yet are replaced by a new random plan for the rest of today.">Plan today again</button></form>
+</div>
+
 <div class="card">
-  <div class="card-head"><h2>Mailboxes</h2><span class="small muted">Today = everything sent since midnight ({{ s.timezone }}): campaign, one-to-one and warm-up emails</span></div>
+  <div class="card-head"><h2>Mailboxes</h2><span class="small muted">Today = campaign and one-to-one emails since midnight ({{ s.timezone }}); warm-up emails are extra and never use up the limit</span></div>
   {% if rows %}
   <table class="tbl"><thead><tr><th>Mailbox</th><th>Ramp</th><th>Today</th><th>Warm-up emails</th><th>Last 7 days</th><th></th></tr></thead><tbody>
   {% for r in rows %}{% set m = r.mb %}

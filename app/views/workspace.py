@@ -231,6 +231,10 @@ def warmup():
                 seed = get_or_404(WarmupSeed, int_arg("seed_id", 0, request.form))
                 warmup_svc.set_seed(sess, seed, act, actor())
                 ok({"pause": "Address paused.", "resume": "Address active again.", "delete": "Address removed."}[act])
+            elif act == "replan":
+                n = warmup_svc.replan(sess, "Re-planned by hand.")
+                audit.record(sess, actor(), "replan", "warmup_settings", None, {"dropped": n})
+                ok("Today's warm-up emails will be planned again within a minute.")
             elif act == "add_text":
                 warmup_svc.add_texts(sess, [{"kind": request.form.get("kind"), "subject": request.form.get("subject"),
                                              "body": request.form.get("body")}], actor())
@@ -260,7 +264,9 @@ def warmup():
                         .group_by(WarmupEmail.seed_id).all())
     recent = (sess.query(WarmupEmail).order_by(WarmupEmail.id.desc()).limit(60).all())
     texts = warmup_svc.list_texts(sess)
+    last, status, running = warmup_svc.worker_state(sess)
     return render_template("workspace/warmup.html", s=s, rows=warmup_svc.overview(sess, s), seeds=seeds,
+                           worker={"last": last, "status": status, "running": running},
                            seed_sent=seed_sent, seed_replied=seed_replied, recent=recent, texts=texts,
                            text_vars=warmup_svc.TEXT_VARS,
                            today=app_settings.local_today(s))

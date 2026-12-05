@@ -15,7 +15,7 @@ The email accounts the CRM sends from and reads replies from. Add as many as you
 | **Mailbox** | Name and From address |
 | **Sending** | The outgoing (SMTP) server, or *not set up* when something is missing |
 | **Replies** | The incoming (IMAP) server and the result of the last check. *not read* means replies to this mailbox are not detected |
-| **Today** | Everything sent from it since midnight (campaign, one-to-one and warm-up emails) and its limit for today; *warm-up day N* when its volume ramp is on |
+| **Today** | Campaign and one-to-one emails sent from it since midnight and its limit for today (warm-up emails are extra and don't count); *warm-up day N* when its volume ramp is on |
 | **Used by** | The campaigns that have ticked it |
 | **Status** | Active, Disabled, or Incomplete (a server, login or password is missing) |
 

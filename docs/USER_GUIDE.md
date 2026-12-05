@@ -286,8 +286,9 @@ New mailboxes and domains have no sending history, so start them slowly (**Works
    sometimes several at once. Your team opens them, answers some and moves any from Spam to the inbox; the
    mailbox may answer back in the same thread.
 
-Everything a mailbox sends counts toward its limit for the day (one per recipient), so campaigns on a new
-mailbox stay small automatically. If its bounce or unsubscribe rate gets too high, the ramp slows down by
+Campaign and one-to-one emails count toward the mailbox's limit for the day, so campaigns on a new mailbox
+stay small automatically; warm-up emails are extra and never use up the limit. The line at the top of the
+Warm-up page says whether it is running and, if not, why. If its bounce or unsubscribe rate gets too high, the ramp slows down by
 itself. Warm-up emails never show up in the Inbox, People or campaign statistics.
 
 ## 12. A typical day

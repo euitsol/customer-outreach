@@ -15,13 +15,14 @@
   start warm-up for them straight away. A refused Google login in the SMTP / IMAP test explains how to fix it.
 - **Mailbox warm-up** (Workspace > Warm-up, migration v0005):
   - **Volume ramp** per mailbox: today's limit starts low (e.g. 10) and grows each day (+2) up to a target (40).
-    Everything a mailbox sends counts toward its day: campaign, one-to-one and warm-up emails. The lower of the
-    fixed daily limit and the ramp applies.
+    Campaign and one-to-one emails count toward it; warm-up emails are extra and never use up the limit. The
+    lower of the fixed daily limit and the ramp applies.
   - **Automatic slow-down**: once a day, a ramping mailbox whose campaign emails of the last 7 days bounced or
     were unsubscribed from too often loses a few days of growth (Audit log action `warmup_slowdown`).
   - **Warm-up emails to seed addresses**: the team's own inboxes. Each day every mailbox sends a random number of
-    short personal emails at random times in the warm-up hours, to one seed or sometimes several at once (each
-    recipient counts toward the limit). When a seed answers, the reply checker logs it and the mailbox may write back
+    short personal emails at random times in the warm-up hours, to one seed or sometimes several at once. A status
+    line says whether the warm-up worker is running and why nothing goes out (weekend, outside the hours, no seed,
+    paused); changing the plan settings or **Plan today again** re-plans the rest of the day. When a seed answers, the reply checker logs it and the mailbox may write back
     in the same thread. Warm-up mail never reaches the Inbox, People or campaign statistics.
   - **Message library**: write the warm-up messages yourself (new-thread messages with a subject, and replies)
     with `{{first_name}}`, `{{sender_first_name}}` and `{{sender_name}}`; the planner picks the less used ones at

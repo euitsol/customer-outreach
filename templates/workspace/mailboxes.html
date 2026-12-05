@@ -111,7 +111,7 @@
   <ul class="small muted" style="padding-left:18px;margin:6px 0 0">
     <li>A campaign sends from the mailboxes ticked in its <b>Settings</b>. With none ticked it uses the first active mailbox only, so adding a mailbox never changes an existing campaign.</li>
     <li>With several ticked, each new email goes out from the mailbox that has sent the fewest emails today. Follow-ups to a person stay on the mailbox that wrote to them first.</li>
-    <li>A mailbox's daily limit is added to the global and per-campaign limits. When every ticked mailbox has reached its limit, the campaign waits until tomorrow. <b>Today</b> counts everything the mailbox sent: campaign, one-to-one and warm-up emails.</li>
+    <li>A mailbox's daily limit is added to the global and per-campaign limits. When every ticked mailbox has reached its limit, the campaign waits until tomorrow. <b>Today</b> counts campaign and one-to-one emails; warm-up emails are extra and never use up the limit.</li>
     <li>New mailbox? Switch on its volume ramp and warm-up emails under <a href="{{ url_for('workspace.warmup') }}">Warm-up</a>.</li>
     <li>Replies and bounces are read from every active mailbox that has IMAP set up.</li>
   </ul>
