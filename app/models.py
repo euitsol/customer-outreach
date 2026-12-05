@@ -400,8 +400,75 @@ class Mailbox(Base):
     imap_last_uid = Column(String(40))
     imap_uidvalidity = Column(String(100))
     reply_status = Column(String(500))
+    # Warm-up: a volume ramp (today's limit = start + increase per day, up to target) and/or daily
+    # warm-up emails to the team's own seed addresses (see app.warmup).
+    warmup_enabled = Column(Boolean, nullable=False, default=False)     # ramp on
+    warmup_start_date = Column(Date)                                    # day 0 of the ramp (local date)
+    warmup_start_limit = Column(Integer)
+    warmup_increase = Column(Integer)                                   # added to the limit each day
+    warmup_target = Column(Integer)
+    warmup_seed = Column(Boolean, nullable=False, default=False)        # send warm-up emails to the seed list
+    warmup_planned_on = Column(Date)                                    # local day the warm-up emails were planned
+    warmup_note = Column(String(300))                                   # last automatic slow-down
     created_at = _created()
     updated_at = _updated()
+
+
+class WarmupSeed(Base):
+    """One of the team's own addresses that receives warm-up emails; people read and sometimes answer them."""
+    __tablename__ = "warmup_seeds"
+    id = Column(Integer, primary_key=True)
+    email = Column(String(320), nullable=False, unique=True)          # lower case
+    name = Column(String(200))
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = _created()
+
+
+class WarmupText(Base):
+    """A warm-up message written by the team (or by Claude over MCP); the planner picks one at random.
+    kind "new" starts a thread, "reply" answers a seed. {{first_name}} / {{sender_first_name}} are filled in."""
+    __tablename__ = "warmup_texts"
+    id = Column(Integer, primary_key=True)
+    kind = Column(String(10), nullable=False, default="new")          # new | reply
+    subject = Column(String(200))                                     # not used for replies ("Re: ...")
+    body = Column(Text, nullable=False)
+    times_used = Column(Integer, nullable=False, default=0)
+    last_used_at = Column(DateTime)
+    created_at = _created()
+
+
+class WarmupEmail(Base):
+    """A warm-up email: planned / sent from a mailbox to one or more seed addresses, or a seed's reply that
+    came back."""
+    __tablename__ = "warmup_emails"
+    id = Column(BigID, primary_key=True)
+    mailbox_id = Column(Integer, ForeignKey("mailboxes.id", ondelete="CASCADE"), nullable=False, index=True)
+    seed_id = Column(Integer, ForeignKey("warmup_seeds.id", ondelete="SET NULL"), index=True)
+    seed_email = Column(String(320))                                  # first (or only) recipient / the sender
+    recipients = Column(Text)                                         # all To addresses, comma separated
+    recipient_count = Column(Integer, nullable=False, default=1)      # counts against the mailbox's limit
+    text_id = Column(Integer, ForeignKey("warmup_texts.id", ondelete="SET NULL"))  # library message used
+    direction = Column(String(3), nullable=False, default="out")      # out | in
+    kind = Column(String(10), nullable=False, default="new")          # new | reply (ours) | inbound (theirs)
+    status = Column(String(10), nullable=False, default="planned")    # planned | sent | failed | skipped | received
+    subject = Column(String(500))
+    body = Column(Text)
+    scheduled_at = Column(DateTime)
+    sent_at = Column(DateTime)
+    message_id = Column(String(300), index=True)
+    in_reply_to = Column(String(300))
+    thread_id = Column(String(300), index=True)                       # Message-ID of the first email in the thread
+    error = Column(Text)
+    created_at = _created()
+
+    mailbox = relationship("Mailbox")
+    seed = relationship("WarmupSeed")
+
+    @property
+    def recipient_list(self):
+        return [a.strip() for a in (self.recipients or self.seed_email or "").split(",") if a.strip()]
+
+    __table_args__ = (Index("ix_warmup_emails_status_scheduled", "status", "scheduled_at"),)
 
 
 class Conversation(Base):

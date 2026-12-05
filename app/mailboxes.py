@@ -8,7 +8,7 @@ the mailbox that sent the previous email to that person. A single pending email 
 """
 import imaplib
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 
 from app import config, mailer, settings as app_settings
 from app.mailer import smtp_creds
@@ -75,23 +75,74 @@ def eligible(session, campaign):
 # ---------------------------------------------------------------------- daily limits and rotation
 
 def sent_today(session, s):
-    """{mailbox_id: emails sent from it since local midnight}"""
-    rows = (session.query(Message.mailbox_id, func.count(Message.id))
-            .filter(Message.status == "sent", Message.mailbox_id.isnot(None),
-                    Message.sent_at >= app_settings.local_midnight_utc(s))
-            .group_by(Message.mailbox_id).all())
-    return dict(rows)
+    """{mailbox_id: emails sent from it since local midnight}: campaign emails, one-to-one emails and
+    warm-up emails, so a mailbox's limit covers everything it sends."""
+    from app.models import WarmupEmail
+    since = app_settings.local_midnight_utc(s)
+    out = dict(session.query(Message.mailbox_id, func.count(Message.id))
+               .filter(Message.status == "sent", Message.mailbox_id.isnot(None), Message.sent_at >= since)
+               .group_by(Message.mailbox_id).all())
+    by_email = {m.email: m.id for m in session.query(Mailbox)}
+    for sender, n in (session.query(func.lower(ConversationMessage.sender), func.count(ConversationMessage.id))
+                      .filter(ConversationMessage.channel == "email", ConversationMessage.direction == "out",
+                              ConversationMessage.sequence_message_id.is_(None),
+                              ConversationMessage.status.in_(("sent", "delivered", "read")),
+                              ConversationMessage.sent_at >= since)
+                      .group_by(func.lower(ConversationMessage.sender))):
+        if sender in by_email:
+            out[by_email[sender]] = out.get(by_email[sender], 0) + n
+    for mb_id, n in (session.query(WarmupEmail.mailbox_id, func.sum(WarmupEmail.recipient_count))
+                     .filter(WarmupEmail.direction == "out", WarmupEmail.status == "sent",
+                             WarmupEmail.sent_at >= since)
+                     .group_by(WarmupEmail.mailbox_id)):
+        out[mb_id] = out.get(mb_id, 0) + int(n or 0)
+    return out
 
 
-def has_room(mb, counts):
-    return not mb.daily_limit or counts.get(mb.id, 0) < mb.daily_limit
+# ---------------------------------------------------------------------- warm-up ramp
+
+def ramp_day(mb, s=None, today=None):
+    """Day number of the mailbox's ramp (0 = first day), or None when the ramp is off."""
+    if not mb.warmup_enabled:
+        return None
+    today = today or app_settings.local_today(s)
+    return max(0, (today - (mb.warmup_start_date or today)).days)
+
+
+def ramp_limit(mb, s=None, today=None):
+    """Today's ramp limit: start + increase per day, never above the target. None when the ramp is off."""
+    day = ramp_day(mb, s, today)
+    if day is None:
+        return None
+    start = mb.warmup_start_limit or 10
+    target = max(start, mb.warmup_target or start)
+    return min(target, start + (mb.warmup_increase or 0) * day)
+
+
+def ramp_days_to_target(mb):
+    start = mb.warmup_start_limit or 10
+    target = max(start, mb.warmup_target or start)
+    inc = mb.warmup_increase or 0
+    return 0 if not inc else -(-(target - start) // inc)
+
+
+def limit_today(mb, s=None, today=None):
+    """Emails this mailbox may send today: the lower of its fixed daily limit and its ramp (None = no limit)."""
+    limits = [x for x in (mb.daily_limit, ramp_limit(mb, s, today)) if x]
+    return min(limits) if limits else None
+
+
+def has_room(mb, counts, s=None, need=1):
+    """True when the mailbox can send `need` more emails today (one email per recipient)."""
+    limit = limit_today(mb, s)
+    return not limit or counts.get(mb.id, 0) + need <= limit
 
 
 def campaigns_without_room(session, s):
     """Active campaigns that cannot send right now: no usable mailbox, or every one is at its daily limit."""
     boxes, counts, out = usable(session), sent_today(session, s), []
     for c in session.query(Campaign).filter(Campaign.status == "active"):
-        if not any(has_room(m, counts) for m in eligible_from(boxes, c)):
+        if not any(has_room(m, counts, s) for m in eligible_from(boxes, c)):
             out.append(c.id)
     return out
 
@@ -118,9 +169,9 @@ def choose(session, campaign, enrollment, s, enforce_limit=True, mailbox_id=None
     if mailbox_id:
         pinned = next((m for m in usable(session) if m.id == mailbox_id), None)
         if pinned:
-            return pinned if (not enforce_limit or has_room(pinned, counts)) else None
+            return pinned if (not enforce_limit or has_room(pinned, counts, s)) else None
     boxes = eligible(session, campaign)
-    room = [m for m in boxes if has_room(m, counts)]
+    room = [m for m in boxes if has_room(m, counts, s)]
     pool = room or ([] if enforce_limit else boxes)
     if not pool:
         return None
@@ -134,7 +185,8 @@ def choose(session, campaign, enrollment, s, enforce_limit=True, mailbox_id=None
 def full_today(session, s):
     """Ids of mailboxes that reached their daily limit today."""
     counts = sent_today(session, s)
-    return [m.id for m in session.query(Mailbox).filter(Mailbox.daily_limit.isnot(None)) if not has_room(m, counts)]
+    limited = session.query(Mailbox).filter(or_(Mailbox.daily_limit.isnot(None), Mailbox.warmup_enabled == True))  # noqa: E712
+    return [m.id for m in limited if not has_room(m, counts, s)]
 
 
 def find(session, value):
@@ -284,9 +336,13 @@ def test_imap(mb):
             pass
 
 
-def public(mb, counts=None):
+def public(mb, counts=None, s=None):
     """Mailbox as JSON for the API / MCP: never any password."""
     counts = counts if counts is not None else {}
     return {"id": mb.id, "name": mb.name, "email": mb.email, "status": mb.status,
             "can_send": bool(smtp_creds(mb)), "reads_replies": bool(imap_creds(mb)),
-            "daily_limit": mb.daily_limit, "sent_today": counts.get(mb.id, 0), "from_env": mb.from_env}
+            "daily_limit": mb.daily_limit, "limit_today": limit_today(mb, s), "sent_today": counts.get(mb.id, 0),
+            "from_env": mb.from_env,
+            "warmup": {"ramp": bool(mb.warmup_enabled), "ramp_day": ramp_day(mb, s),
+                       "ramp_limit_today": ramp_limit(mb, s), "ramp_target": mb.warmup_target if mb.warmup_enabled else None,
+                       "seed_emails": bool(mb.warmup_seed), "note": mb.warmup_note}}

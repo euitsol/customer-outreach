@@ -33,11 +33,31 @@ DEFAULTS = {
     "footer_enabled": True,
     "footer_text": "Don't want further emails from us?",
     "footer_address": "",
+    # ---- warm-up (Workspace > Warm-up)
+    "warmup_min_per_day": 2,          # warm-up emails per mailbox per day: a random number in this range
+    "warmup_max_per_day": 6,
+    "warmup_hours_start": "08:30",    # warm-up emails go out at random times between these (local time)
+    "warmup_hours_end": "18:30",
+    "warmup_weekdays_only": False,
+    "warmup_reply_pct": 50,           # chance (%) that a mailbox answers a seed's reply, keeping the thread going
+    "warmup_max_thread": 4,           # stop answering once a thread has this many emails
+    "warmup_multi_pct": 30,           # chance (%) that a warm-up email goes to several seed addresses at once
+    "warmup_max_recipients": 3,       # most seed addresses on one warm-up email
+    "ramp_start_limit": 10,           # defaults offered when a mailbox's ramp is switched on
+    "ramp_increase": 2,
+    "ramp_target": 40,
+    "brake_bounce_pct": 3,            # slow a ramping mailbox down when, over 7 days, bounces or
+    "brake_unsub_pct": 2,             # unsubscribes reach these rates ...
+    "brake_min_sent": 20,             # ... and it sent at least this many campaign emails
+    "brake_step_days": 3,             # how many days of growth one slow-down takes back
 }
 
-INT_KEYS = {"min_delay", "max_delay", "daily_limit", "poll_interval", "lookup_daily_limit", "retry_max", "retry_backoff"}
+INT_KEYS = {"min_delay", "max_delay", "daily_limit", "poll_interval", "lookup_daily_limit", "retry_max", "retry_backoff",
+            "warmup_min_per_day", "warmup_max_per_day", "warmup_reply_pct", "warmup_max_thread", "warmup_multi_pct",
+            "warmup_max_recipients", "ramp_start_limit",
+            "ramp_increase", "ramp_target", "brake_bounce_pct", "brake_unsub_pct", "brake_min_sent", "brake_step_days"}
 BOOL_KEYS = {"sending_paused", "window_enabled", "weekdays_only", "track_opens",
-             "track_clicks", "footer_enabled", "lookup_paid"}
+             "track_clicks", "footer_enabled", "lookup_paid", "warmup_weekdays_only"}
 
 
 def _cast(key, raw):
@@ -95,6 +115,12 @@ def to_local(dt, s):
     if dt is None:
         return None
     return dt.replace(tzinfo=_tz.utc).astimezone(tz_of(s))
+
+
+def local_today(s=None, now=None):
+    """Today's date in the configured timezone (UTC without settings)."""
+    now = now or utcnow()
+    return to_local(now, s).date() if s else now.date()
 
 
 def local_midnight_utc(s, now=None):

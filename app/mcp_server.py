@@ -436,6 +436,35 @@ async def submit_whatsapp_template(sid: str, category: str, ctx: Context, whatsa
     return await run(ctx, "send", actions.submit_whatsapp_template, sid, category, whatsapp_name)
 
 
+# ---------------------------------------------------------------------- warm-up message library
+
+@server.tool(annotations=READ)
+async def list_warmup_messages(ctx: Context, kind: str | None = None) -> dict:
+    """The warm-up message library (Workspace > Warm-up): short personal emails the warm-up engine sends between
+    the team's own mailboxes and seed addresses, picked at random. kind: new (starts a thread, has a subject) |
+    reply (answers a seed's reply). Shows how often each was used."""
+    return await run(ctx, "read", actions.list_warmup_messages, kind)
+
+
+@server.tool(annotations=WRITE)
+async def create_warmup_messages(messages: list[dict], ctx: Context) -> dict:
+    """Add warm-up messages to the library; nothing is sent now. messages: [{"kind": "new" | "reply",
+    "subject": "...", "body": "..."}]; replies need no subject. Write them like real colleague emails: short
+    (2-6 sentences), varied topics, wording and length, no links, no sales language. Fields: {{first_name}} (the
+    seed's first name, "all" when several people get it; {{first_name|there}} for a fallback),
+    {{sender_first_name}}, {{sender_name}}. Up to 200 at a time; all or nothing."""
+    return await run(ctx, "write", actions.create_warmup_messages, messages)
+
+
+@server.tool(annotations=DESTRUCTIVE)
+async def delete_warmup_messages(ctx: Context, ids: list[int] | None = None, delete_all: bool = False,
+                                 kind: str | None = None) -> dict:
+    """Delete warm-up messages by id, or every message with delete_all=true (only one kind with kind=new|reply).
+    Emails already scheduled keep their text; while the library is empty built-in messages are used. To refresh
+    the library: delete_all, then create_warmup_messages with a new set."""
+    return await run(ctx, "write", actions.delete_warmup_messages, ids, delete_all, kind)
+
+
 # ---------------------------------------------------------------------- prompts
 
 @server.prompt()

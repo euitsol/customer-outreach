@@ -8,7 +8,7 @@ from sqlalchemy import and_, case, exists, func, or_, select
 from sqlalchemy.orm import aliased
 
 from app import config, mailboxes, settings as app_settings
-from app import phone_lookup
+from app import phone_lookup, warmup
 from app.channels import whatsapp
 from app.clock import utcnow
 from app.db import SessionLocal, init_db
@@ -211,11 +211,26 @@ def _loop(channel):
         time.sleep(max(5, interval))
 
 
+def _warmup_loop():
+    """Mailbox warm-up (app.warmup): brake check, daily plan, due warm-up emails. Runs every minute."""
+    while True:
+        session = SessionLocal()
+        try:
+            warmup.run(session)
+        except Exception:
+            session.rollback()
+            print("worker error (warm-up):", traceback.format_exc(), flush=True)
+        finally:
+            session.close()
+        time.sleep(60)
+
+
 def main():
     init_db()
     print("worker started", flush=True)
     # WhatsApp campaigns have their own loop so a long email run never starves them (and vice versa).
     threading.Thread(target=_loop, args=(WA,), daemon=True, name="whatsapp-worker").start()
+    threading.Thread(target=_warmup_loop, daemon=True, name="warmup-worker").start()
     _loop("email")
 
 

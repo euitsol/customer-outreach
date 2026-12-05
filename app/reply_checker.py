@@ -11,7 +11,7 @@ from email.utils import getaddresses, parseaddr, parsedate_to_datetime
 
 from sqlalchemy import func
 
-from app import mailboxes, settings as app_settings
+from app import mailboxes, settings as app_settings, warmup
 from app.clock import utcnow
 from app.crm import conversations, people as people_svc
 from app.db import SessionLocal, init_db
@@ -124,7 +124,7 @@ def _msg_date(msg):
         return utcnow()
 
 
-def handle_message(session, msg, own_addrs):
+def handle_message(session, msg, own_addrs, mailbox=None):
     sender = parseaddr(msg.get("From", ""))[1].lower()
     if sender in own_addrs:
         return None
@@ -151,6 +151,11 @@ def handle_message(session, msg, own_addrs):
 
     if is_auto_reply(msg):
         return None
+
+    # The team's own warm-up addresses: kept in the warm-up history, never treated as a CRM reply.
+    if sender and sender in warmup.seed_emails(session):
+        warmup.record_inbound(session, msg, sender, mailbox)
+        return "warmup"
 
     subject = _decode(msg.get("Subject"))
     enrollments = []
@@ -207,7 +212,7 @@ def check_mailbox(session, mb, own):
             if typ != "OK" or not md or not md[0]:
                 continue
             msg = email.message_from_bytes(md[0][1])
-            handle_message(session, msg, own)
+            handle_message(session, msg, own, mb)
             session.commit()
             top = max(top, uid)
         if uids:

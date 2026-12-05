@@ -229,3 +229,31 @@ def test_template_tools(keys, twilio, monkeypatch):
     s = SessionLocal()
     assert s.query(AuditLog).filter_by(entity_type="template", entity_id=str(e["id"])).count() == 2
     s.close()
+
+
+# ---------------------------------------------------------------------- warm-up message library
+
+def test_warmup_message_tools(keys, monkeypatch):
+    async def go():
+        return await mcp_server.server.list_tools()
+    tools = {t.name: t for t in anyio.run(go)}
+    assert tools["list_warmup_messages"].annotations.read_only_hint is True
+    assert tools["delete_warmup_messages"].annotations.destructive_hint is True
+
+    made = call("create_warmup_messages", {"messages": [
+        {"kind": "new", "subject": "Thursday", "body": "Hi {{first_name|there}},\n\nStill on for Thursday?"},
+        {"kind": "reply", "body": "Great, see you then."}]}, keys["rw"], monkeypatch)
+    assert made["created"] == 2 and made["messages"][1]["subject"] is None
+    with pytest.raises(ToolError, match="links"):
+        call("create_warmup_messages", {"messages": [{"kind": "reply", "body": "http://x.io"}]}, keys["rw"], monkeypatch)
+    with pytest.raises(ToolError, match="'write' permission"):
+        call("create_warmup_messages", {"messages": [{"kind": "reply", "body": "ok"}]}, keys["ro"], monkeypatch)
+    listed = call("list_warmup_messages", {}, keys["ro"], monkeypatch)
+    assert listed["new"] >= 1 and listed["reply"] >= 1 and "first_name" in listed["fields"]
+    gone = call("delete_warmup_messages", {"ids": [made["messages"][1]["id"]]}, keys["rw"], monkeypatch)
+    assert gone["deleted"] == 1
+    with pytest.raises(ToolError, match="which messages"):
+        call("delete_warmup_messages", {}, keys["rw"], monkeypatch)
+    gone = call("delete_warmup_messages", {"delete_all": True}, keys["rw"], monkeypatch)
+    assert gone["remaining"] == 0
+    assert call("list_warmup_messages", {}, keys["ro"], monkeypatch)["count"] == 0

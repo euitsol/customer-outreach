@@ -80,7 +80,10 @@ The server must be reachable over HTTPS.
 | `set_campaign_status` | **send** | Start / pause / archive a campaign |
 | `list_conversations`, `get_conversation` | read | Inbox threads and messages; WhatsApp 24h window status |
 | `send_message` | **send** | Email or WhatsApp a person now (respects opt-outs, do-not-contact, 24h rule). Optional `mailbox_id` picks the sending mailbox |
-| `list_mailboxes` | read | Sending mailboxes with id, status, daily limit and sent today (no passwords) |
+| `list_mailboxes` | read | Sending mailboxes with id, status, daily limit, today's limit (warm-up ramp), sent today and warm-up state (no passwords) |
+| `list_warmup_messages` | read | The warm-up message library (new-thread messages and replies) with how often each was used |
+| `create_warmup_messages` | write | Add warm-up messages (`[{kind, subject, body}]`, up to 200, no links). Nothing is sent now |
+| `delete_warmup_messages` | write (destructive) | Delete warm-up messages by id, or all of them (optionally one kind) |
 
 Prompts: **daily_briefing** (read-only morning summary) and **account_research** (look up an account,
 log a summary note, propose a next step).
@@ -108,6 +111,8 @@ did, never send or start campaigns unless you asked, and how the WhatsApp window
 * "Danielle wants pricing: create a €9.5k deal at Proposal sent and remind me Friday 10:00 to follow up."
   → `create_deal`, `create_task`.
 * "Add these three emails to the Ireland hospitality campaign." → `enroll_in_campaign`.
+* "Refresh the warm-up messages: delete them all and write 30 new ones and 15 replies, casual, about
+  everyday work." → `delete_warmup_messages(delete_all=true)`, `create_warmup_messages`.
 * "Reply to Clare on WhatsApp: yes, the offer runs until Friday." → `get_conversation` (window check),
   `send_message` (needs `send`).
 

@@ -18,9 +18,9 @@ import sys
 from sqlalchemy import inspect, text
 
 from app.clock import utcnow
-from app.migrations import ops, v0001_baseline, v0002_crm, v0003_mailboxes, v0004_whatsapp_campaigns
+from app.migrations import ops, v0001_baseline, v0002_crm, v0003_mailboxes, v0004_whatsapp_campaigns, v0005_warmup
 
-MIGRATIONS = [v0001_baseline, v0002_crm, v0003_mailboxes, v0004_whatsapp_campaigns]
+MIGRATIONS = [v0001_baseline, v0002_crm, v0003_mailboxes, v0004_whatsapp_campaigns, v0005_warmup]
 LOCK_ID = 727301
 
 

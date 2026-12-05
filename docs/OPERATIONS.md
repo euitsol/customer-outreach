@@ -124,6 +124,11 @@ Webhooks are verified with Twilio's `X-Twilio-Signature` and stored in `webhook_
 message/status), so retries never create duplicates. A reply of STOP / UNSUBSCRIBE / CANCEL / END / QUIT
 revokes the person's WhatsApp consent.
 
+Mailbox warm-up runs in a third thread of the `worker` container (once a minute: slow-down check, daily
+plan, due warm-up emails). It obeys **Pause all sending**; log lines are `warm-up sent <mailbox> -> <seeds>`,
+`warm-up FAILED ...` and `warm-up: <mailbox> slowed down ...`. Seed answers are read by `reply_checker`
+(the mailbox needs IMAP).
+
 WhatsApp campaigns are sent by a second loop inside the `worker` container (same send window and pause switch
 as email; its own daily cap `TWILIO_DAILY_LIMIT`; status line `wa_worker_status` in settings; log lines are the
 same `sent [campaign / stage] +353...` format). *Integrations > Recent webhook deliveries* shows failures.

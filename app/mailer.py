@@ -139,7 +139,8 @@ def build_message(*, to_email, to_name, subject, plain, html_doc, sender_name, r
 
 
 def deliver(msg, to_email, mailbox):
-    """Send over the mailbox's SMTP account. Raises SendError."""
+    """Send over the mailbox's SMTP account to one address or a list of addresses. Raises SendError."""
+    rcpts = list(to_email) if isinstance(to_email, (list, tuple)) else [to_email]
     creds = smtp_creds(mailbox)
     if not creds:
         raise SendError(f"SMTP is not set up for {mailbox.email} (server, user and password are needed)", "system")
@@ -154,7 +155,7 @@ def deliver(msg, to_email, mailbox):
             if port != 465:
                 server.starttls(context=context)
             server.login(user, password)
-            server.sendmail(mailbox.email, [to_email], msg.as_string())
+            server.sendmail(mailbox.email, rcpts, msg.as_string())
     except smtplib.SMTPRecipientsRefused as e:
         permanent = any(code >= 500 for code, _ in e.recipients.values())
         raise SendError(f"Recipient refused: {e}", "recipient" if permanent else "message")

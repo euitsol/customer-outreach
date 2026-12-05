@@ -34,7 +34,9 @@ app/
   merge.py             {{merge_fields}} context (person, company, custom fields, campaign variables)
   queries.py           list filters and statistics for campaign pages
   importer.py          CSV/XLSX parsing, column mapping, campaign or CRM-only import, export
-  worker.py            sending loop (pick manual queue, then due enrollments)
+  warmup.py            mailbox warm-up: ramp brake, daily plan, warm-up sender, seed replies, message library
+  warmup_content.py    built-in warm-up sentences (used while the message library is empty)
+  worker.py            sending loop (pick manual queue, then due enrollments) + WhatsApp and warm-up threads
   reply_checker.py     IMAP loop (replies, bounces, inbox logging)
   mcp_server.py        MCP server (stdio / streamable HTTP + bearer auth)
   manage.py            CLI (status, reset, seed, create-user, create-api-key)
@@ -61,7 +63,16 @@ linked to the person's email thread, next due time recomputed → sleep a random
 **Reply / bounce** (`reply_checker.handle_message`): own mail ignored; bounces mark enrollments, contact
 point and suppression; auto-replies ignored; replies match by `In-Reply-To/References` → sent
 `messages.message_id`, else by sender address → enrollments `replied` + event; the email body (quotes
-stripped) is logged in the person's inbox thread (idempotent on Message-ID).
+stripped) is logged in the person's inbox thread (idempotent on Message-ID). Mail from a warm-up seed
+address goes to `warmup.record_inbound` instead (logged in `warmup_emails`, maybe answered) and never
+touches enrollments or the inbox.
+
+**Warm-up** (`warmup.run`, every minute in the worker's warm-up thread): once a day `brake` slows down a
+ramping mailbox with too many bounces / unsubscribes; `plan_day` plans each mailbox's random number of
+emails (one or several seed recipients each, all recipients within `mailboxes.limit_today`) with text from
+the `warmup_texts` library (`compose`, least-used half at random) or the built-in sentences; `send_due`
+sends what is due, one commit per email. `mailboxes.sent_today` counts campaign, one-to-one and warm-up
+emails (per recipient), so the ramp caps everything a mailbox sends.
 
 **WhatsApp inbound** (`views/webhooks` → `conversations.process_whatsapp_webhook`): signature check →
 each message/status stored in `webhook_events` (unique) → message: find person by phone (or create),

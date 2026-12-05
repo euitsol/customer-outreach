@@ -58,7 +58,7 @@ Dates: ISO 8601, UTC (`2026-11-03T09:30`, `2026-11-03`). List endpoints take `li
 ### Mailboxes
 | Method | Path | Scope | Notes |
 |---|---|---|---|
-| GET | `/mailboxes` | read | Sending mailboxes: `id, name, email, status, can_send, reads_replies, daily_limit, sent_today`. Never any password; mailboxes are created in the panel |
+| GET | `/mailboxes` | read | Sending mailboxes: `id, name, email, status, can_send, reads_replies, daily_limit, limit_today, sent_today, warmup {ramp, ramp_day, ramp_limit_today, ramp_target, seed_emails, note}`. `limit_today` is the lower of the fixed limit and the warm-up ramp. Never any password; mailboxes are created in the panel |
 
 ### Companies
 | Method | Path | Scope | Body / query |
@@ -90,6 +90,9 @@ Dates: ISO 8601, UTC (`2026-11-03T09:30`, `2026-11-03`). List endpoints take `li
 | GET | `/templates` | read | `?channel=email\|whatsapp&q=` - saved templates from the Templates page |
 | POST | `/templates` | write | `{"name", "channel"?: "email"|"whatsapp", "subject"?, "body", "wa_template"?: "HX..."|name, "language"?}` - refuses a duplicate name on the same channel |
 | PATCH | `/templates/<id>` | write | Any of the fields above; only those given change |
+| GET | `/warmup-messages` | read | `?kind=new\|reply` - the warm-up message library with `times_used` |
+| POST | `/warmup-messages` | write | `{"messages": [{"kind": "new"\|"reply", "subject"?, "body"}]}` (or one message object) - no links; fields `{{first_name}}`, `{{sender_first_name}}`, `{{sender_name}}`; all or nothing. Nothing is sent |
+| POST | `/warmup-messages/delete` | write | `{"ids": [1, 2]}` or `{"all": true, "kind"?: "new"\|"reply"}` - returns `deleted` and `remaining` |
 | GET | `/whatsapp-templates` | read | `?status=approved|pending|rejected|unsubmitted` - Twilio WhatsApp templates with sid, body, category and approval status |
 | POST | `/whatsapp-templates` | write | `{"name": "generic_follow_up", "body": "Hi {{1}}, ...", "language"?: "en", "variable_examples": ["Anna"]}` - creates a draft template in Twilio (not yet submitted) |
 | POST | `/whatsapp-templates/<HX...>/submit` | send | `{"category": "MARKETING"\|"UTILITY", "whatsapp_name"?}` - submits a draft to WhatsApp for approval |

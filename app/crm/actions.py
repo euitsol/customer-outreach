@@ -512,8 +512,9 @@ def get_conversation(session, conversation_id, limit=50, mark_read=False):
 
 def list_mailboxes(session):
     """Sending mailboxes (never their passwords) and how many emails each sent today."""
-    counts = mailboxes.sent_today(session, app_settings.load(session))
-    return [mailboxes.public(m, counts) for m in session.query(Mailbox).order_by(Mailbox.from_env.desc(), Mailbox.id)]
+    s = app_settings.load(session)
+    counts = mailboxes.sent_today(session, s)
+    return [mailboxes.public(m, counts, s) for m in session.query(Mailbox).order_by(Mailbox.from_env.desc(), Mailbox.id)]
 
 
 def send_message(session, actor, person_id, channel, body=None, subject=None, conversation_id=None,
@@ -708,6 +709,39 @@ def update_template(session, actor, template_id, name=None, subject=None, body=N
 
 
 # ---------------------------------------------------------------------- overview
+
+# ---------------------------------------------------------------------- warm-up message library
+
+def list_warmup_messages(session, kind=None):
+    """The warm-up message library the planner picks from (Workspace > Warm-up). kind: new | reply."""
+    from app import warmup
+    if kind and kind not in warmup.TEXT_KINDS:
+        raise ValueError("kind must be new or reply.")
+    rows = [warmup.public_text(t) for t in warmup.list_texts(session, kind)]
+    return {"count": len(rows), "new": sum(r["kind"] == "new" for r in rows),
+            "reply": sum(r["kind"] == "reply" for r in rows), "fields": list(warmup.TEXT_VARS), "messages": rows}
+
+
+def create_warmup_messages(session, actor, messages):
+    """Add warm-up messages: [{kind: new|reply, subject, body}]. All or nothing. Nothing is sent."""
+    from app import warmup
+    if not isinstance(messages, list) or not all(isinstance(m, dict) for m in messages):
+        raise ValueError("messages must be a list of {kind, subject, body} objects.")
+    rows = warmup.add_texts(session, messages, actor)
+    return {"created": len(rows), "messages": [warmup.public_text(t) for t in rows]}
+
+
+def delete_warmup_messages(session, actor, ids=None, delete_all=False, kind=None):
+    """Delete warm-up messages by id, or all of them (optionally only one kind)."""
+    from app import warmup
+    try:
+        ids = [int(i) for i in (ids or [])]
+    except (TypeError, ValueError):
+        raise ValueError("ids must be message ids (numbers).")
+    n = warmup.delete_texts(session, ids=ids, everything=bool(delete_all), kind=kind or None, actor=actor)
+    left = len(warmup.list_texts(session))
+    return {"deleted": n, "remaining": left}
+
 
 def overview(session):
     now = utcnow()

@@ -1,15 +1,18 @@
-"""Workspace settings: users, API keys, integrations (email, WhatsApp, Claude/MCP), custom fields,
-pipelines, audit log."""
+"""Workspace settings: users, API keys, integrations (email, WhatsApp, Claude/MCP), mailboxes, warm-up,
+custom fields, pipelines, audit log."""
+from datetime import timedelta
+
 from flask import Blueprint, abort, redirect, render_template, request, url_for
 from sqlalchemy import func
 from werkzeug.security import generate_password_hash
 
-from app import config, mailboxes as mailbox_svc
+from app import config, mailboxes as mailbox_svc, settings as app_settings, warmup as warmup_svc
+from app.clock import utcnow
 from app.channels import status as channel_status, whatsapp
 from app.crm import apikeys, audit, custom_fields as cf_svc, normalize
 from app.models import (
     ApiKey, AuditLog, Campaign, ChannelAccount, CustomField, Deal, Mailbox, Pipeline, PipelineStage, User,
-    WebhookEvent,
+    WarmupEmail, WarmupSeed, WebhookEvent,
 )
 from app.views.common import (
     actor, current_user, db, err, form_bool, get_or_404, int_arg, ok, paginate, settings_now, warn,
@@ -188,7 +191,68 @@ def mailboxes():
             users.setdefault(i, []).append(c.name)
     default = mailbox_svc.default_mailbox(sess)
     return render_template("workspace/mailboxes.html", rows=rows, counts=counts, campaigns_using=users,
-                           default_id=default.id if default else None, creds=mailbox_svc)
+                           default_id=default.id if default else None, creds=mailbox_svc, s=settings_now())
+
+
+# ------------------------------------------------------------------ warm-up
+
+@bp.route("/settings/warmup", methods=["GET", "POST"])
+def warmup():
+    """Mailbox warm-up: volume ramp per mailbox, daily warm-up emails to the team's own seed addresses."""
+    sess = db()
+    if request.method == "POST":
+        _require_admin()
+        act = request.form.get("action")
+        try:
+            if act == "settings":
+                warmup_svc.save_settings(sess, request.form, actor())
+                ok("Warm-up settings saved.")
+            elif act == "mailbox":
+                mb = get_or_404(Mailbox, int_arg("mailbox_id", 0, request.form))
+                warmup_svc.save_mailbox(sess, mb, request.form, actor())
+                ok(f"Warm-up for {mb.email} saved.")
+            elif act == "add_seeds":
+                added, problems = warmup_svc.add_seeds(sess, request.form.get("seeds", ""), actor())
+                ok(f"{added} address{'es' if added != 1 else ''} added.")
+                for p in problems[:10]:
+                    warn(p)
+            elif act in ("pause", "resume", "delete"):
+                seed = get_or_404(WarmupSeed, int_arg("seed_id", 0, request.form))
+                warmup_svc.set_seed(sess, seed, act, actor())
+                ok({"pause": "Address paused.", "resume": "Address active again.", "delete": "Address removed."}[act])
+            elif act == "add_text":
+                warmup_svc.add_texts(sess, [{"kind": request.form.get("kind"), "subject": request.form.get("subject"),
+                                             "body": request.form.get("body")}], actor())
+                ok("Message added to the library.")
+            elif act == "delete_text":
+                warmup_svc.delete_texts(sess, ids=[int_arg("text_id", 0, request.form)], actor=actor())
+                ok("Message deleted.")
+            elif act == "delete_all_texts":
+                kind = request.form.get("kind") or None
+                n = warmup_svc.delete_texts(sess, everything=True, kind=kind, actor=actor())
+                ok(f"{n} message{'s' if n != 1 else ''} deleted.")
+            else:
+                abort(400)
+            sess.commit()
+        except ValueError as e:
+            sess.rollback()
+            err(str(e))
+        return redirect(url_for("workspace.warmup"))
+    s = settings_now()
+    seeds = sess.query(WarmupSeed).order_by(WarmupSeed.is_active.desc(), WarmupSeed.email).all()
+    since = utcnow() - timedelta(days=7)
+    seed_sent = dict(sess.query(WarmupEmail.seed_id, func.count(WarmupEmail.id))
+                     .filter(WarmupEmail.direction == "out", WarmupEmail.status == "sent",
+                             WarmupEmail.sent_at >= since).group_by(WarmupEmail.seed_id).all())
+    seed_replied = dict(sess.query(WarmupEmail.seed_id, func.count(WarmupEmail.id))
+                        .filter(WarmupEmail.direction == "in", WarmupEmail.sent_at >= since)
+                        .group_by(WarmupEmail.seed_id).all())
+    recent = (sess.query(WarmupEmail).order_by(WarmupEmail.id.desc()).limit(60).all())
+    texts = warmup_svc.list_texts(sess)
+    return render_template("workspace/warmup.html", s=s, rows=warmup_svc.overview(sess, s), seeds=seeds,
+                           seed_sent=seed_sent, seed_replied=seed_replied, recent=recent, texts=texts,
+                           text_vars=warmup_svc.TEXT_VARS,
+                           today=app_settings.local_today(s))
 
 
 # ------------------------------------------------------------------ custom fields

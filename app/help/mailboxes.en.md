@@ -6,7 +6,7 @@ The email accounts the CRM sends from and reads replies from. Add as many as you
 
 * Spread a large campaign over several mailboxes so none of them sends too much in a day.
 * Send different campaigns from different brands, for example one mailbox per website.
-* Each mailbox has its own optional daily limit, so a new mailbox can be warmed up slowly.
+* Each mailbox has its own optional daily limit, and a new mailbox can be warmed up slowly with a volume ramp and warm-up emails ([Warm-up](/help/warmup)).
 
 ## The table
 
@@ -15,7 +15,7 @@ The email accounts the CRM sends from and reads replies from. Add as many as you
 | **Mailbox** | Name and From address |
 | **Sending** | The outgoing (SMTP) server, or *not set up* when something is missing |
 | **Replies** | The incoming (IMAP) server and the result of the last check. *not read* means replies to this mailbox are not detected |
-| **Today** | Campaign emails sent from it since midnight, and its daily limit |
+| **Today** | Everything sent from it since midnight (campaign, one-to-one and warm-up emails) and its limit for today; *warm-up day N* when its volume ramp is on |
 | **Used by** | The campaigns that have ticked it |
 | **Status** | Active, Disabled, or Incomplete (a server, login or password is missing) |
 

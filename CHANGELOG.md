@@ -8,6 +8,22 @@
   registered by Twilio Content SID (`HX...`), and a STOP reply opts the person out of WhatsApp.
 
 ### Added
+- **Mailbox warm-up** (Workspace > Warm-up, migration v0005):
+  - **Volume ramp** per mailbox: today's limit starts low (e.g. 10) and grows each day (+2) up to a target (40).
+    Everything a mailbox sends counts toward its day: campaign, one-to-one and warm-up emails. The lower of the
+    fixed daily limit and the ramp applies.
+  - **Automatic slow-down**: once a day, a ramping mailbox whose campaign emails of the last 7 days bounced or
+    were unsubscribed from too often loses a few days of growth (Audit log action `warmup_slowdown`).
+  - **Warm-up emails to seed addresses**: the team's own inboxes. Each day every mailbox sends a random number of
+    short personal emails at random times in the warm-up hours, to one seed or sometimes several at once (each
+    recipient counts toward the limit). When a seed answers, the reply checker logs it and the mailbox may write back
+    in the same thread. Warm-up mail never reaches the Inbox, People or campaign statistics.
+  - **Message library**: write the warm-up messages yourself (new-thread messages with a subject, and replies)
+    with `{{first_name}}`, `{{sender_first_name}}` and `{{sender_name}}`; the planner picks the less used ones at
+    random. Built-in messages are used while the library is empty. MCP: `list_warmup_messages`,
+    `create_warmup_messages`, `delete_warmup_messages` (delete all, then let Claude write a fresh set); REST:
+    `/api/v1/warmup-messages`.
+  - `list_mailboxes` (API / MCP) now returns `limit_today` and a `warmup` block.
 - **WhatsApp templates in the composer show one input per value**: on the person page and in the Inbox, picking a
   template (or pasting a Content SID) loads its text from Twilio and shows a labelled box for each `{{1}}`, `{{2}}`...
   with the surrounding words and Twilio's example, suggested values from the person and the saved template, and a

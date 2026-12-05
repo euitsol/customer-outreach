@@ -40,8 +40,8 @@ def _sending_state(sess, s, now):
     counts = mailboxes.sent_today(sess, s)
     boxes = mailboxes.usable(sess)
     state = dict(sent=email_sent_today(sess, s), limit=s["daily_limit"], reasons=[], hints=[],
-                 boxes=[dict(email=m.email, sent=counts.get(m.id, 0), limit=m.daily_limit,
-                             full=not mailboxes.has_room(m, counts)) for m in boxes])
+                 boxes=[dict(email=m.email, sent=counts.get(m.id, 0), limit=mailboxes.limit_today(m, s),
+                             full=not mailboxes.has_room(m, counts, s)) for m in boxes])
     reasons = state["reasons"]
     if s["sending_paused"]:
         reasons.append("Sending is paused (Settings).")

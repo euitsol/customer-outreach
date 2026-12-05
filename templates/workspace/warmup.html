@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, pill, csrf_field %}
+{% block title %}Warm-up{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Workspace</h1><div class="sub">Warm up mailboxes: raise each one's daily volume slowly, and send a few personal emails a day to your own addresses that your team reads and answers.</div></div></div>
+{% include "workspace/_tabs.html" %}
+
+<div class="card">
+  <div class="card-head"><h2>Mailboxes</h2><span class="small muted">Today = everything sent since midnight ({{ s.timezone }}): campaign, one-to-one and warm-up emails</span></div>
+  {% if rows %}
+  <table class="tbl"><thead><tr><th>Mailbox</th><th>Ramp</th><th>Today</th><th>Warm-up emails</th><th>Last 7 days</th><th></th></tr></thead><tbody>
+  {% for r in rows %}{% set m = r.mb %}
+    <tr>
+      <td><b>{{ m.name }}</b><div class="sub">{{ m.email }}</div>
+        {% if not r.can_send %}<div class="small" style="color:var(--bad)">sending not set up</div>{% elif m.status != 'active' %}<div class="small muted">disabled</div>{% endif %}</td>
+      <td class="small">{% if m.warmup_enabled %}
+          {{ pill('active', 'Day ' ~ (r.day + 1)) }}
+          <div>{{ r.ramp_limit }} a day{% if r.ramp_limit < (m.warmup_target or 0) %} &rarr; {{ m.warmup_target }} in {{ [r.days_to_target - r.day, 0]|max }} day{{ 's' if r.days_to_target - r.day != 1 }}{% else %} (target reached){% endif %}</div>
+          <div class="muted">start {{ m.warmup_start_limit }}, +{{ m.warmup_increase }}/day</div>
+          {% if m.warmup_note %}<div style="color:var(--warn)">{{ m.warmup_note }}</div>{% endif %}
+        {% else %}<span class="muted">off</span>{% endif %}</td>
+      <td class="small">{{ r.sent_today }}{% if r.limit %} / {{ r.limit }}{% endif %}{% if r.limit and r.sent_today >= r.limit %} <span class="pill warn nodot">full</span>{% endif %}</td>
+      <td class="small">{% if m.warmup_seed %}{{ r.warm_sent }} sent today{% if r.warm_planned %}, {{ r.warm_planned }} still to go{% endif %}
+          {% if not r.reads %}<div style="color:var(--warn)">IMAP not set up: replies can't be seen or answered</div>{% endif %}
+        {% else %}<span class="muted">off</span>{% endif %}</td>
+      <td class="small">{{ r.warm_sent_7d }} warm-up sent<div class="muted">{{ r.replies_7d }} replies in, {{ r.answers_7d }} answered</div></td>
+      <td class="right"><button class="btn btn-sm" data-dialog="w{{ m.id }}">Set up</button>
+        <dialog id="w{{ m.id }}"><div class="dlg-head"><h2>Warm-up: {{ m.email }}</h2><button class="btn btn-ghost btn-sm" data-close>&times;</button></div>
+          <form method="post" class="dlg-body stack">{{ csrf_field() }}<input type="hidden" name="action" value="mailbox"><input type="hidden" name="mailbox_id" value="{{ m.id }}">
+            <label class="check"><input type="checkbox" name="warmup_enabled" value="1" {{ 'checked' if m.warmup_enabled }}><span><b>Volume ramp</b><div class="hint">Today's limit starts low and grows every day until it reaches the target. Campaigns wait when the mailbox is full; one-to-one emails are never blocked but are counted.</div></span></label>
+            <div class="form-grid">
+              <label class="field"><span class="lbl">Start date</span><input type="date" name="warmup_start_date" value="{{ m.warmup_start_date.isoformat() if m.warmup_start_date else today.isoformat() }}"></label>
+              <label class="field"><span class="lbl">Starting limit <span class="faint">(emails on day 1)</span></span><input type="number" min="1" name="warmup_start_limit" value="{{ m.warmup_start_limit or s.ramp_start_limit }}"></label>
+              <label class="field"><span class="lbl">Daily increase</span><input type="number" min="0" name="warmup_increase" value="{{ m.warmup_increase if m.warmup_increase is not none else s.ramp_increase }}"></label>
+              <label class="field"><span class="lbl">Target <span class="faint">(emails a day when warm)</span></span><input type="number" min="1" name="warmup_target" value="{{ m.warmup_target or s.ramp_target }}"></label>
+            </div>
+            {% if m.daily_limit %}<p class="small muted">This mailbox also has a fixed daily limit of {{ m.daily_limit }} (Mailboxes tab); the lower of the two applies.</p>{% endif %}
+            <label class="check"><input type="checkbox" name="warmup_seed" value="1" {{ 'checked' if m.warmup_seed }}><span><b>Send warm-up emails to the seed addresses</b><div class="hint">{{ s.warmup_min_per_day }}-{{ s.warmup_max_per_day }} a day at random times between {{ s.warmup_hours_start }} and {{ s.warmup_hours_end }}. They count toward today's limit.</div></span></label>
+            <div><button class="btn btn-primary btn-sm">Save</button></div>
+          </form></dialog></td>
+    </tr>
+  {% endfor %}
+  </tbody></table>
+  {% else %}<div class="empty"><h3>No mailbox yet</h3><p>Add one under <a href="{{ url_for('workspace.mailboxes') }}">Mailboxes</a> first.</p></div>{% endif %}
+</div>
+
+<div class="grid g-side mt2" style="align-items:start">
+  <div class="card">
+    <div class="card-head"><h2>Seed addresses</h2><span class="small muted">{{ seeds|selectattr('is_active')|list|length }} active</span></div>
+    {% if seeds %}
+    <table class="tbl tbl-compact"><thead><tr><th>Address</th><th>Last 7 days</th><th></th></tr></thead><tbody>
+    {% for sd in seeds %}
+      <tr><td><b>{{ sd.email }}</b>{% if sd.name %} <span class="faint">{{ sd.name }}</span>{% endif %}{% if not sd.is_active %} {{ pill('paused', 'Paused') }}{% endif %}</td>
+        <td class="small">{{ seed_sent.get(sd.id, 0) }} received, {{ seed_replied.get(sd.id, 0) }} answered</td>
+        <td class="right"><form method="post" class="row" style="justify-content:flex-end">{{ csrf_field() }}<input type="hidden" name="seed_id" value="{{ sd.id }}">
+          {% if sd.is_active %}<button class="btn btn-sm" name="action" value="pause">Pause</button>{% else %}<button class="btn btn-sm" name="action" value="resume">Resume</button>{% endif %}
+          <button class="btn btn-sm btn-danger" name="action" value="delete" data-confirm="Remove {{ sd.email }} from the seed list?">{{ icon('trash') }}</button></form></td></tr>
+    {% endfor %}
+    </tbody></table>
+    {% else %}<div class="card-body small muted">No seed addresses yet. Add the inboxes your team reads (Gmail, Outlook...).</div>{% endif %}
+    <form method="post" class="card-body stack">{{ csrf_field() }}<input type="hidden" name="action" value="add_seeds">
+      <label class="field"><span class="lbl">Add addresses <span class="faint">(one per line: <code>anna@gmail.com</code> or <code>Anna Byrne &lt;anna@gmail.com&gt;</code>)</span></span><textarea name="seeds" rows="4" placeholder="Anna Byrne <anna@gmail.com>&#10;mark.team@outlook.com"></textarea></label>
+      <div><button class="btn btn-primary btn-sm">Add</button></div>
+    </form>
+  </div>
+
+  <form method="post" class="card card-pad stack">{{ csrf_field() }}<input type="hidden" name="action" value="settings">
+    <h2>Settings</h2>
+    <div class="small muted">Warm-up emails</div>
+    <div class="form-grid">
+      <label class="field"><span class="lbl">Per mailbox per day: at least</span><input type="number" min="0" max="50" name="warmup_min_per_day" value="{{ s.warmup_min_per_day }}"></label>
+      <label class="field"><span class="lbl">at most</span><input type="number" min="0" max="50" name="warmup_max_per_day" value="{{ s.warmup_max_per_day }}"></label>
+      <label class="field"><span class="lbl">From</span><input type="time" name="warmup_hours_start" value="{{ s.warmup_hours_start }}"></label>
+      <label class="field"><span class="lbl">Until</span><input type="time" name="warmup_hours_end" value="{{ s.warmup_hours_end }}"></label>
+      <label class="field"><span class="lbl">Answer a reply (% chance)</span><input type="number" min="0" max="100" name="warmup_reply_pct" value="{{ s.warmup_reply_pct }}"></label>
+      <label class="field"><span class="lbl">Longest thread (emails)</span><input type="number" min="2" max="20" name="warmup_max_thread" value="{{ s.warmup_max_thread }}"></label>
+      <label class="field"><span class="lbl">Several recipients (% chance)</span><input type="number" min="0" max="100" name="warmup_multi_pct" value="{{ s.warmup_multi_pct }}"><div class="hint">0 = always one address</div></label>
+      <label class="field"><span class="lbl">Most recipients on one email</span><input type="number" min="1" max="10" name="warmup_max_recipients" value="{{ s.warmup_max_recipients }}"></label>
+    </div>
+    <label class="check"><input type="checkbox" name="warmup_weekdays_only" value="1" {{ 'checked' if s.warmup_weekdays_only }}><span>Weekdays only</span></label>
+    <div class="small muted">Ramp defaults for a mailbox you switch on</div>
+    <div class="form-grid">
+      <label class="field"><span class="lbl">Starting limit</span><input type="number" min="1" name="ramp_start_limit" value="{{ s.ramp_start_limit }}"></label>
+      <label class="field"><span class="lbl">Daily increase</span><input type="number" min="0" name="ramp_increase" value="{{ s.ramp_increase }}"></label>
+      <label class="field"><span class="lbl">Target</span><input type="number" min="1" name="ramp_target" value="{{ s.ramp_target }}"></label>
+    </div>
+    <div class="small muted">Automatic slow-down (checked once a day, last 7 days of campaign email)</div>
+    <div class="form-grid">
+      <label class="field"><span class="lbl">Bounce rate reaches (%)</span><input type="number" min="0" max="100" name="brake_bounce_pct" value="{{ s.brake_bounce_pct }}"><div class="hint">0 = never</div></label>
+      <label class="field"><span class="lbl">Unsubscribe rate reaches (%)</span><input type="number" min="0" max="100" name="brake_unsub_pct" value="{{ s.brake_unsub_pct }}"><div class="hint">0 = never</div></label>
+      <label class="field"><span class="lbl">Only after this many emails</span><input type="number" min="1" name="brake_min_sent" value="{{ s.brake_min_sent }}"></label>
+      <label class="field"><span class="lbl">Days of growth taken back</span><input type="number" min="1" max="30" name="brake_step_days" value="{{ s.brake_step_days }}"></label>
+    </div>
+    <div><button class="btn btn-primary btn-sm">Save settings</button></div>
+  </form>
+</div>
+
+<div class="card mt2">
+  {% set new_n = texts|selectattr('kind', 'equalto', 'new')|list|length %}{% set reply_n = texts|length - new_n %}
+  <div class="card-head"><h2>Message library</h2><span class="small muted">{{ new_n }} new, {{ reply_n }} replies{% if not texts %} &middot; built-in messages are used until you add your own{% endif %}</span></div>
+  {% if texts %}
+  <table class="tbl tbl-compact"><thead><tr><th>Kind</th><th>Message</th><th>Used</th><th></th></tr></thead><tbody>
+  {% for t in texts %}
+    <tr><td class="small">{{ pill('active' if t.kind == 'new' else 'scheduled', 'New' if t.kind == 'new' else 'Reply') }}</td>
+      <td class="small">{% if t.subject %}<b>{{ t.subject }}</b>{% endif %}<div class="muted" style="white-space:pre-line">{{ t.body|truncate(240) }}</div></td>
+      <td class="small nowrap">{{ t.times_used or 0 }}&times;{% if t.last_used_at %}<div class="faint">{{ t.last_used_at|dt }}</div>{% endif %}</td>
+      <td class="right"><form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="delete_text"><input type="hidden" name="text_id" value="{{ t.id }}">
+        <button class="btn btn-sm btn-danger" data-confirm="Delete this message?">{{ icon('trash') }}</button></form></td></tr>
+  {% endfor %}
+  </tbody></table>
+  <form method="post" class="card-body row" style="gap:8px">{{ csrf_field() }}<input type="hidden" name="action" value="delete_all_texts">
+    <button class="btn btn-sm btn-danger" name="kind" value="" data-confirm="Delete every message in the library? Built-in messages are used until you add new ones.">Delete all</button>
+    {% if new_n %}<button class="btn btn-sm" name="kind" value="new" data-confirm="Delete all {{ new_n }} new-thread messages?">Delete all new</button>{% endif %}
+    {% if reply_n %}<button class="btn btn-sm" name="kind" value="reply" data-confirm="Delete all {{ reply_n }} reply messages?">Delete all replies</button>{% endif %}
+  </form>
+  {% endif %}
+  <form method="post" class="card-body stack" style="max-width:760px">{{ csrf_field() }}<input type="hidden" name="action" value="add_text">
+    <div class="form-grid">
+      <label class="field"><span class="lbl">Kind</span><select name="kind"><option value="new">New: starts a thread</option><option value="reply">Reply: answers a seed</option></select></label>
+      <label class="field"><span class="lbl">Subject <span class="faint">(new messages only)</span></span><input name="subject" maxlength="200" placeholder="Quick question about Thursday"></label>
+    </div>
+    <label class="field"><span class="lbl">Message</span><textarea name="body" rows="5" maxlength="3000" placeholder="Hi {{ '{{' }}first_name{{ '}}' }},&#10;&#10;Are we still on for Thursday? ...&#10;&#10;Thanks,&#10;{{ '{{' }}sender_first_name{{ '}}' }}"></textarea>
+      <div class="hint">Short, personal, no links. Fields: {% for v in text_vars %}<code>{{ '{{' }}{{ v }}{{ '}}' }}</code>{{ ', ' if not loop.last }}{% endfor %} (first_name is "all" when the email goes to several people). A fallback works too: <code>{{ '{{' }}first_name|there{{ '}}' }}</code>.</div></label>
+    <div><button class="btn btn-primary btn-sm">Add message</button></div>
+  </form>
+</div>
+
+<div class="card mt2">
+  <div class="card-head"><h2>Recent warm-up emails</h2><span class="small muted">Times in {{ s.timezone }}</span></div>
+  {% if recent %}
+  <table class="tbl tbl-compact"><thead><tr><th>When</th><th>Mailbox</th><th></th><th>Seed addresses</th><th>Subject</th><th>Status</th></tr></thead><tbody>
+  {% for w in recent %}
+    <tr><td class="small nowrap">{{ (w.sent_at or w.scheduled_at)|dt }}</td><td class="small">{{ w.mailbox.email }}</td>
+      <td class="small muted">{{ '&larr;'|safe if w.direction == 'in' else '&rarr;'|safe }}</td><td class="small">{{ w.recipient_list|join(', ') if w.direction == 'out' else w.seed_email }}</td>
+      <td class="small">{{ w.subject }}{% if w.kind == 'reply' %} <span class="faint">(our answer)</span>{% endif %}<div class="muted">{{ (w.body or '')|truncate(90) }}</div></td>
+      <td>{{ pill({'planned': 'scheduled', 'received': 'replied'}.get(w.status, w.status), {'planned': 'Scheduled', 'received': 'Reply in'}.get(w.status, w.status|capitalize)) }}{% if w.error %}<div class="small muted">{{ w.error|truncate(80) }}</div>{% endif %}</td></tr>
+  {% endfor %}
+  </tbody></table>
+  {% else %}<div class="card-body small muted">Nothing yet. Add seed addresses, then switch on warm-up emails for a mailbox.</div>{% endif %}
+</div>
+
+<div class="card card-pad mt2" style="max-width:820px">
+  <h3>How to get the most out of it</h3>
+  <ul class="small muted" style="padding-left:18px;margin:6px 0 0">
+    <li>Open every warm-up email, answer some of them, star a few, and move any that land in Spam or Promotions to the main inbox. That is the strongest signal.</li>
+    <li>When you answer, the mailbox may write back in the same thread ({{ s.warmup_reply_pct }}% chance, up to {{ s.warmup_max_thread }} emails), at a natural delay during the warm-up hours.</li>
+    <li>Warm-up emails are plain personal emails: no tracking, links or unsubscribe footer. They never appear in the Inbox, People or campaign statistics.</li>
+    <li>Refresh the message library every few weeks so the same sentences don't keep repeating. Claude can do it over MCP: delete all messages, then write a new set.</li>
+    <li>Keep campaigns small on new mailboxes until they reach their target; the ramp enforces it for you.</li>
+    <li>The global switch <b>Pause all sending</b> in Sending settings also pauses warm-up.</li>
+  </ul>
+</div>
+{% endblock %}

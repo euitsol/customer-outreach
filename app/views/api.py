@@ -244,6 +244,29 @@ def templates_update(sess, tid):
                                    b.get("wa_template"), b.get("language"))
 
 
+# ------------------------------------------------------------------ warm-up message library
+
+@bp.route("/warmup-messages")
+@endpoint()
+def warmup_messages_list(sess):
+    return actions.list_warmup_messages(sess, arg("kind"))
+
+
+@bp.route("/warmup-messages", methods=["POST"])
+@endpoint("write")
+def warmup_messages_create(sess):
+    b = body()
+    items = b if isinstance(b, list) else b.get("messages") if "messages" in b else [b]
+    return actions.create_warmup_messages(sess, g.api_actor, items), 201
+
+
+@bp.route("/warmup-messages/delete", methods=["POST"])
+@endpoint("write")
+def warmup_messages_delete(sess):
+    b = body()
+    return actions.delete_warmup_messages(sess, g.api_actor, b.get("ids"), bool(b.get("all")), b.get("kind"))
+
+
 # ------------------------------------------------------------------ WhatsApp templates
 
 @bp.route("/whatsapp-templates")

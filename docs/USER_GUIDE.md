@@ -256,12 +256,32 @@ changes shows up in *Workspace > Audit log* as "Claude".
 | Page | What you can do |
 |---|---|
 | **Sending settings** | Pause all sending, delays, daily limit, send window, retries, sender name, reply-to, signature, footer, tracking, SMTP/IMAP tests |
+| **Mailboxes** | Sending mailboxes (SMTP/IMAP), each one's fixed daily limit and what it sent today |
+| **Warm-up** | Volume ramp per mailbox, seed addresses (your team's inboxes), the warm-up message library, warm-up settings and history (see below) |
 | **Integrations** | Status of email, WhatsApp (webhook URL, test send), Claude, REST API; channel accounts; recent webhook deliveries |
 | **Custom fields** | Extra fields for people, companies, deals: text, long text, number, date, dropdown, multiple choice, yes/no, link. They appear on forms, exports, the API and as merge fields |
 | **Pipelines** | Stages, win probabilities, order; several pipelines if you sell different things |
 | **Users** | Add colleagues (owner / admin / member), reset passwords, disable access |
 | **API keys & Claude** | Keys for Claude and other tools, with read / write / send permissions |
 | **Audit log** | Who changed what and when, filterable by record and by user / API / Claude |
+
+### Warming up a new mailbox
+
+New mailboxes and domains have no sending history, so start them slowly (**Workspace > Warm-up**):
+
+1. Add your team's own inboxes under **Seed addresses** (one per line, `Anna Byrne <anna@gmail.com>`).
+2. Optionally write a few **library** messages: *new* ones (subject + text) and *replies*. Use
+   `{{first_name}}` (becomes "all" when the email goes to several people), `{{sender_first_name}}`. No links.
+   Until you add some, built-in messages are used. Claude can refresh the library over MCP.
+3. On the mailbox row click **Set up**: tick **Volume ramp** (e.g. start 10, +2 a day, target 40) and
+   **Send warm-up emails to the seed addresses**.
+4. Every day the mailbox sends a random number of warm-up emails at random times, to one seed address or
+   sometimes several at once. Your team opens them, answers some and moves any from Spam to the inbox; the
+   mailbox may answer back in the same thread.
+
+Everything a mailbox sends counts toward its limit for the day (one per recipient), so campaigns on a new
+mailbox stay small automatically. If its bounce or unsubscribe rate gets too high, the ramp slows down by
+itself. Warm-up emails never show up in the Inbox, People or campaign statistics.
 
 ## 12. A typical day
 

@@ -32,7 +32,8 @@
       <td><b>{{ m.name }}</b>{% if m.from_env %} <span class="faint small">(.env)</span>{% endif %}<div class="sub">{{ m.email }}</div></td>
       <td class="small">{% if smtp %}{{ smtp[0] }}:{{ smtp[1] }}{% else %}<span style="color:var(--bad)">not set up</span>{% endif %}</td>
       <td class="small">{% if imap %}{{ imap[0] }}<div class="muted">{{ m.reply_status or 'not checked yet' }}</div>{% else %}<span class="muted">not read</span>{% endif %}</td>
-      <td class="small">{{ counts.get(m.id, 0) }}{% if m.daily_limit %} / {{ m.daily_limit }}{% endif %}</td>
+      {% set lim = creds.limit_today(m, s) %}
+      <td class="small">{{ counts.get(m.id, 0) }}{% if lim %} / {{ lim }}{% endif %}{% if m.warmup_enabled %}<div class="muted"><a href="{{ url_for('workspace.warmup') }}">warm-up day {{ creds.ramp_day(m, s) + 1 }}</a></div>{% endif %}</td>
       <td class="small">{% set used = campaigns_using.get(m.id, []) %}{% if used %}{{ used|join(', ') }}{% endif %}{% if m.id == default_id %}<div class="muted">campaigns with no choice</div>{% elif not used %}<span class="muted">no campaign</span>{% endif %}</td>
       <td>{{ pill('active' if m.status == 'active' and smtp else 'paused', 'Active' if m.status == 'active' and smtp else ('Disabled' if m.status != 'active' else 'Incomplete')) }}</td>
       <td class="right"><button class="btn btn-sm" data-dialog="m{{ m.id }}">Edit &amp; test</button>
@@ -76,7 +77,8 @@
   <ul class="small muted" style="padding-left:18px;margin:6px 0 0">
     <li>A campaign sends from the mailboxes ticked in its <b>Settings</b>. With none ticked it uses the first active mailbox only, so adding a mailbox never changes an existing campaign.</li>
     <li>With several ticked, each new email goes out from the mailbox that has sent the fewest emails today. Follow-ups to a person stay on the mailbox that wrote to them first.</li>
-    <li>A mailbox's daily limit is added to the global and per-campaign limits. When every ticked mailbox has reached its limit, the campaign waits until tomorrow.</li>
+    <li>A mailbox's daily limit is added to the global and per-campaign limits. When every ticked mailbox has reached its limit, the campaign waits until tomorrow. <b>Today</b> counts everything the mailbox sent: campaign, one-to-one and warm-up emails.</li>
+    <li>New mailbox? Switch on its volume ramp and warm-up emails under <a href="{{ url_for('workspace.warmup') }}">Warm-up</a>.</li>
     <li>Replies and bounces are read from every active mailbox that has IMAP set up.</li>
   </ul>
 </div>
