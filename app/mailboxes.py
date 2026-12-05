@@ -7,6 +7,8 @@ the mailbox that sent the previous email to that person. A single pending email 
 (`Message.mailbox_id` before it is sent): that choice wins over rotation while the mailbox can send.
 """
 import imaplib
+import re
+from email.utils import parseaddr
 
 from sqlalchemy import func, or_
 
@@ -16,6 +18,50 @@ from app.crm import audit, normalize
 from app.models import Campaign, ConversationMessage, Mailbox, Message
 
 PASSWORD_FIELDS = ("smtp_password", "imap_password")
+
+# Ready-made server settings: pick the provider and only the name, address and password are needed.
+PROVIDERS = {
+    "google": {"label": "Google (Gmail / Google Workspace)", "smtp_host": "smtp.gmail.com", "smtp_port": 465,
+               "imap_host": "imap.gmail.com", "imap_port": 993},
+}
+GOOGLE_HELP = ("Google needs an App Password here, not the normal password: turn on 2-Step Verification for the "
+               "account, then create one at myaccount.google.com/apppasswords and paste its 16 letters.")
+_LOGIN_REFUSED = ("535", "534", "username and password not accepted", "application-specific password",
+                  "authenticationfailed", "invalid credentials", "login failed")
+
+
+def provider_of(mb):
+    """'google' when the mailbox uses Google's servers, else 'custom'."""
+    host = (getattr(mb, "smtp_host", None) or "").strip().lower()
+    for key, preset in PROVIDERS.items():
+        if host == preset["smtp_host"]:
+            return key
+    return "custom"
+
+
+def login_hint(mb, error):
+    """A how-to-fix sentence for a refused login on a Google mailbox ('' otherwise)."""
+    text = str(error or "").lower()
+    if provider_of(mb) == "google" and any(k in text for k in _LOGIN_REFUSED):
+        return GOOGLE_HELP
+    return ""
+
+
+def _apply_provider(data):
+    """Form data with the provider's servers filled in (logins = the email address). Raises ValueError."""
+    provider = (data.get("provider") or "").strip().lower()
+    if not provider or provider == "custom":
+        return data
+    preset = PROVIDERS.get(provider)
+    if preset is None:
+        raise ValueError("Unknown mail provider.")
+    out = {k: data.get(k) for k in data.keys()}
+    out.update({k: v for k, v in preset.items() if k != "label"})
+    out.update(smtp_user="", imap_user="")
+    for field in PASSWORD_FIELDS:                  # Google shows app passwords as "abcd efgh ijkl mnop"
+        if out.get(field):
+            out[field] = re.sub(r"\s+", "", out[field])
+    return out
 
 
 # ---------------------------------------------------------------------- credentials
@@ -240,6 +286,8 @@ def save(session, mb, data, actor=None):
     creating = mb is None
     if creating:
         mb = Mailbox()
+    if not mb.from_env:
+        data = _apply_provider(data)
     if mb.from_env:
         values = {"name": (data.get("name") or mb.name).strip()[:200],
                   "daily_limit": _limit(data.get("daily_limit")),
@@ -284,6 +332,50 @@ def save(session, mb, data, actor=None):
     audit.record(session, actor, "create" if creating else "update", "mailbox", mb.id,
                  shown if creating else audit.changes(before, audit.diff(mb, shown.keys())))
     return mb
+
+
+def parse_google_lines(text):
+    """[(name, email, password, line)] from `Name <email> app password` or `email app password` lines."""
+    out = []
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if "<" in line and ">" in line:
+            head, rest = line.split(">", 1)
+            name, addr = parseaddr(head + ">")
+        else:
+            parts = line.replace(",", " ").split()
+            addr, rest, name = (parts[0] if parts else ""), " ".join(parts[1:]), ""
+        addr = normalize.email(addr)
+        if addr and not name:
+            name = addr.split("@")[0].replace(".", " ").replace("_", " ").title()
+        out.append((name.strip(), addr, re.sub(r"[\s,]+", "", rest or ""), line))
+    return out
+
+
+def add_google_many(session, text, daily_limit=None, warmup_on=False, actor=None):
+    """Add several Google mailboxes at once. Returns (added mailboxes, problems[]). No commit."""
+    from app import warmup
+    added, problems = [], []
+    for name, addr, password, line in parse_google_lines(text):
+        shown = line.split(">")[0] + ">" if ">" in line else (addr or line.split()[0])
+        if not addr:
+            problems.append(f"'{shown}' has no valid email address.")
+            continue
+        if not password:
+            problems.append(f"{addr}: the app password is missing.")
+            continue
+        try:
+            mb = save(session, None, {"provider": "google", "name": name, "email": addr,
+                                      "smtp_password": password, "daily_limit": daily_limit or ""}, actor)
+        except ValueError as e:
+            problems.append(f"{addr}: {e}")
+            continue
+        if warmup_on:
+            warmup.save_mailbox(session, mb, {"warmup_enabled": "1", "warmup_seed": "1"}, actor)
+        added.append(mb)
+    return added, problems
 
 
 def _limit(value):

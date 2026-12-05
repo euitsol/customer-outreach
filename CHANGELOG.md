@@ -8,6 +8,11 @@
   registered by Twilio Content SID (`HX...`), and a STOP reply opts the person out of WhatsApp.
 
 ### Added
+- **Google mailboxes in one step**: the Add mailbox form has a provider choice. *Google (Gmail / Google
+  Workspace)* needs only the name, address and App Password (servers `smtp.gmail.com:465` /
+  `imap.gmail.com:993` are filled in, spaces in the app password are ignored), with step-by-step App Password
+  instructions. **Add several Google mailboxes at once** takes one `Name <email> app password` per line and can
+  start warm-up for them straight away. A refused Google login in the SMTP / IMAP test explains how to fix it.
 - **Mailbox warm-up** (Workspace > Warm-up, migration v0005):
   - **Volume ramp** per mailbox: today's limit starts low (e.g. 10) and grows each day (+2) up to a target (40).
     Everything a mailbox sends counts toward its day: campaign, one-to-one and warm-up emails. The lower of the

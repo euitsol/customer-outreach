@@ -29,6 +29,22 @@ The password is stored in the CRM database and is never shown again. Leave the p
 
 Open **Edit & test** on a row to send a test email, test the IMAP login, change the settings, or delete it. A mailbox that a campaign uses cannot be deleted: remove it from the campaign or disable it.
 
+## Google mailboxes (Gmail / Google Workspace)
+
+Pick **Google (Gmail / Google Workspace)** as the provider: you only enter the name, the address and an **App Password**. The servers (`smtp.gmail.com:465`, `imap.gmail.com:993`) are filled in for you, so replies and bounces are read too.
+
+Google refuses the normal password, so make an App Password for each mailbox:
+
+1. Sign in as the mailbox and open **Manage your Google Account > Security**. Turn on **2-Step Verification**.
+2. Open **myaccount.google.com/apppasswords**, create one called *Outreach CRM* and copy the 16 letters.
+3. Paste it into the form. Spaces don't matter.
+
+No "App passwords" page? In Google Workspace an admin must first allow 2-Step Verification (**Admin console > Security > Authentication > 2-Step Verification**).
+
+**Several at once**: under **Add several Google mailboxes at once**, paste one per line, `Darragh Brennan <darragh@goeuitsols.com> abcd efgh ijkl mnop`. Tick **Start warm-up for them now** to switch on the volume ramp and warm-up emails straight away. Lines with a problem are listed and the others are still added.
+
+Then use **Edit & test** on each row. If Google refuses the login, the message tells you to use an App Password.
+
 ## Choosing mailboxes for a campaign
 
 Open the campaign, then **Settings > Send from**, and tick the mailboxes it may use.

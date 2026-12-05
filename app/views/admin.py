@@ -170,7 +170,7 @@ def test_smtp():
         mailboxes.send_test(mb, to, settings_now())
         ok(f"Test email sent to {to} from {mb.email}.")
     except SendError as e:
-        err(f"SMTP test failed for {mb.email}: {e}")
+        err(f"SMTP test failed for {mb.email}: {e} {mailboxes.login_hint(mb, e)}".strip())
     return redirect(back_to)
 
 
@@ -184,7 +184,7 @@ def test_imap():
         mailboxes.test_imap(mb)
         ok(f"IMAP login works for {mb.email}. Replies and bounces will be detected.")
     except Exception as e:
-        err(f"IMAP test failed for {mb.email}: {e}")
+        err(f"IMAP test failed for {mb.email}: {e} {mailboxes.login_hint(mb, e)}".strip())
     return redirect(back_to)
 
 

@@ -168,6 +168,17 @@ def mailboxes():
             if act == "create":
                 mb = mailbox_svc.save(sess, None, request.form, actor())
                 ok(f"Mailbox {mb.email} added. Test it below, then choose it in a campaign's Settings.")
+            elif act == "add_google":
+                added, problems = mailbox_svc.add_google_many(
+                    sess, request.form.get("lines", ""), request.form.get("daily_limit") or None,
+                    form_bool("warmup_on"), actor())
+                if added:
+                    ok(f"{len(added)} Google mailbox{'es' if len(added) != 1 else ''} added: "
+                       f"{', '.join(m.email for m in added)}. Test each one below.")
+                elif not problems:
+                    err("Paste at least one mailbox.")
+                for p in problems[:10]:
+                    warn(p)
             else:
                 mb = get_or_404(Mailbox, int_arg("mailbox_id", 0, request.form))
                 if act == "update":

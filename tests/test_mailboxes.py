@@ -588,3 +588,60 @@ def test_mailbox_is_shown_and_editable_in_the_panel(client, db):
     post(client, f"/enrollments/{e.id}/stage/{steps[0].id}", subject="", body="", mailbox_id="")
     db.expire_all()
     assert db.query(Message).filter_by(enrollment_id=e.id, position=1).one().mailbox_id is None
+
+
+# ---------------------------------------------------------------------- Google mailboxes
+
+def test_google_provider_fills_in_the_servers(client, db):
+    page = post(client, "/settings/mailboxes", action="create", provider="google", name="Darragh Brennan",
+                email="darragh@google-preset.test", smtp_password="abcd efgh ijkl mnop",
+                smtp_host="ignored.test", smtp_user="someone-else").get_data(as_text=True)
+    assert "darragh@google-preset.test added" in page
+    mb = db.query(Mailbox).filter_by(email="darragh@google-preset.test").one()
+    assert mailboxes.smtp_creds(mb) == ("smtp.gmail.com", 465, "darragh@google-preset.test", "abcdefghijklmnop")
+    assert mailboxes.imap_creds(mb) == ("imap.gmail.com", 993, "darragh@google-preset.test", "abcdefghijklmnop")
+    assert mailboxes.provider_of(mb) == "google"
+    with pytest.raises(ValueError, match="Unknown mail provider"):
+        mailboxes.save(db, None, {"provider": "yahoo", "name": "x", "email": "x@y.test", "smtp_password": "p"})
+    db.rollback()
+    db.delete(db.query(Mailbox).filter_by(email="darragh@google-preset.test").one())   # keep other tests' mailbox set
+    db.commit()
+
+
+def test_google_login_refusal_explains_app_passwords():
+    google = SimpleNamespace(smtp_host="smtp.gmail.com")
+    assert "App Password" in mailboxes.login_hint(google, "SMTP login failed: (535, b'5.7.8 Username and "
+                                                          "Password not accepted')")
+    assert mailboxes.login_hint(google, "connection timed out") == ""
+    assert mailboxes.login_hint(SimpleNamespace(smtp_host="mail.other.test"), "535 auth failed") == ""
+
+
+def test_google_lines_are_parsed():
+    rows = mailboxes.parse_google_lines("Ellie Harding <Ellie@GetX.test> qrst uvwx yzab cdef\n"
+                                        "josh.whitmore@getx.test abcdabcdabcdabcd\n\nbad line")
+    assert [(n, e, p) for n, e, p, _ in rows] == [
+        ("Ellie Harding", "ellie@getx.test", "qrstuvwxyzabcdef"),
+        ("Josh Whitmore", "josh.whitmore@getx.test", "abcdabcdabcdabcd"),
+        ("", None, "line"),
+    ]
+
+
+def test_several_google_mailboxes_at_once_with_warmup(client, db):
+    lines = ("Niamh Gallagher <niamh@bulk-google.test> aaaa bbbb cccc dddd\n"
+             "cian@bulk-google.test eeeeffffgggghhhh\n"
+             "Ben <ben@bulk-google.test>\n"
+             "niamh@bulk-google.test iiiijjjjkkkkllll")
+    page = post(client, "/settings/mailboxes", action="add_google", lines=lines, daily_limit="30",
+                warmup_on="1").get_data(as_text=True)
+    assert "2 Google mailboxes added" in page
+    assert "app password is missing" in page and "already set up" in page
+    rows = db.query(Mailbox).filter(Mailbox.email.like("%@bulk-google.test")).order_by(Mailbox.email).all()
+    assert [m.email for m in rows] == ["cian@bulk-google.test", "niamh@bulk-google.test"]
+    assert all(m.smtp_host == "smtp.gmail.com" and m.imap_host == "imap.gmail.com" and m.daily_limit == 30
+               for m in rows)
+    assert all(m.warmup_enabled and m.warmup_seed for m in rows)
+    assert rows[0].name == "Cian" and rows[1].name == "Niamh Gallagher"
+    for m in rows:
+        m.warmup_enabled = m.warmup_seed = False
+        db.delete(m)
+    db.commit()

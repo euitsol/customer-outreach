@@ -29,6 +29,22 @@
 
 সারির **Edit & test** খুলে টেস্ট ইমেইল পাঠান, IMAP লগইন পরীক্ষা করুন, সেটিংস বদলান বা মুছুন। কোনো ক্যাম্পেইন যে মেইলবক্স ব্যবহার করছে তা মোছা যায় না: ক্যাম্পেইন থেকে সরান অথবা বন্ধ করুন।
 
+## Google মেইলবক্স (Gmail / Google Workspace)
+
+প্রোভাইডার হিসেবে **Google (Gmail / Google Workspace)** বেছে নিন: শুধু নাম, ঠিকানা আর একটি **App Password** দিলেই হবে। সার্ভারগুলো (`smtp.gmail.com:465`, `imap.gmail.com:993`) নিজে থেকেই বসে যায়, তাই রিপ্লাই ও বাউন্সও পড়া হয়।
+
+Google সাধারণ পাসওয়ার্ড গ্রহণ করে না, তাই প্রতিটি মেইলবক্সের জন্য একটি App Password তৈরি করুন:
+
+1. মেইলবক্সটি দিয়ে সাইন ইন করে **Manage your Google Account > Security** খুলুন। **2-Step Verification** চালু করুন।
+2. **myaccount.google.com/apppasswords** খুলুন, *Outreach CRM* নামে একটি তৈরি করুন এবং ১৬টি অক্ষর কপি করুন।
+3. ফর্মে পেস্ট করুন। ফাঁকা জায়গা থাকলেও সমস্যা নেই।
+
+"App passwords" পাতা নেই? Google Workspace-এ আগে অ্যাডমিনকে 2-Step Verification চালুর অনুমতি দিতে হবে (**Admin console > Security > Authentication > 2-Step Verification**)।
+
+**একসাথে কয়েকটি**: **Add several Google mailboxes at once** অংশে প্রতি লাইনে একটি করে পেস্ট করুন, যেমন `Darragh Brennan <darragh@goeuitsols.com> abcd efgh ijkl mnop`। **Start warm-up for them now** টিক দিলে সঙ্গে সঙ্গে ভলিউম র‍্যাম্প ও ওয়ার্ম-আপ ইমেইল চালু হয়। সমস্যাযুক্ত লাইনগুলো দেখানো হয়, বাকিগুলো তবুও যোগ হয়।
+
+তারপর প্রতিটি সারিতে **Edit & test** ব্যবহার করুন। Google লগইন প্রত্যাখ্যান করলে বার্তায় App Password ব্যবহার করতে বলা হয়।
+
 ## ক্যাম্পেইনের জন্য মেইলবক্স বাছাই
 
 ক্যাম্পেইন খুলে **Settings > Send from**-এ যেগুলো ব্যবহার করা যাবে সেগুলোতে টিক দিন।

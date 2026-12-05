@@ -265,6 +265,13 @@ changes shows up in *Workspace > Audit log* as "Claude".
 | **API keys & Claude** | Keys for Claude and other tools, with read / write / send permissions |
 | **Audit log** | Who changed what and when, filterable by record and by user / API / Claude |
 
+### Adding Google mailboxes
+
+In **Workspace > Mailboxes** choose the provider **Google (Gmail / Google Workspace)**: enter the name, the address
+and an **App Password** (Google Account > Security > 2-Step Verification on, then
+myaccount.google.com/apppasswords). Servers are filled in. To add several, paste one
+`Name <email> app password` per line under **Add several Google mailboxes at once** and tick **Start warm-up**.
+
 ### Warming up a new mailbox
 
 New mailboxes and domains have no sending history, so start them slowly (**Workspace > Warm-up**):

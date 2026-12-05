@@ -207,6 +207,19 @@
     sync();
   });
 
+  /* mailbox forms: a ready-made provider hides the server fields */
+  $$("form[data-provider-form]").forEach(form => {
+    const sel = $("select[data-provider]", form);
+    if (!sel) return;
+    const sync = () => $$("[data-provider-for]", form).forEach(el => {
+      const on = el.dataset.providerFor === sel.value;
+      el.classList.toggle("hidden", !on);
+      $$("input, select, textarea", el).forEach(i => { i.disabled = !on; });
+    });
+    sel.addEventListener("change", sync);
+    sync();
+  });
+
   /* WhatsApp template composer: pick a template -> one input per variable + live preview */
   $$("form[data-channel-form]").forEach(form => {
     const box = $("[data-wa-fields]", form);
