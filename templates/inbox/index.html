@@ -51,6 +51,14 @@
       {% for m in thread %}{% set seq = m.sequence_message %}
         <div class="bubble {{ m.direction }} {{ 'failed' if m.status == 'failed' }}">
           {% if m.subject or (seq and seq.sent_subject) %}<div class="subj">{{ m.subject or seq.sent_subject }}</div>{% endif %}
+          {% if m.meta and m.meta.get('media') %}<div class="msg-media">{% for f in m.meta.get('media') %}
+            {% set src = url_for('tracking.media', token=f.token, filename=f.name) if f.token else url_for('inbox.media', message_id=m.id, n=loop.index0) %}
+            {% set kind = (f.type or '').split('/')[0] %}
+            {% if kind == 'image' %}<a href="{{ src }}" target="_blank" rel="noopener"><img src="{{ src }}" alt="{{ f.name or 'picture' }}" loading="lazy"></a>
+            {% elif kind == 'audio' %}<audio controls preload="none" src="{{ src }}"></audio>
+            {% elif kind == 'video' %}<video controls preload="none" src="{{ src }}"></video>
+            {% else %}<a class="btn btn-sm" href="{{ src }}" target="_blank" rel="noopener">{{ icon('file') }} {{ f.name or 'Open file' }}</a>{% endif %}
+          {% endfor %}</div>{% endif %}
           <div class="msg-text">{{ (m|msg_text) or (seq.sent_body if seq else '') or '' }}</div>
           {% if m.meta and m.meta.get('template') %}<div class="tpl-ref">Template: {{ m.meta.get('template_name') or '' }} <code>{{ m.meta.get('template') }}</code></div>{% endif %}
           <div class="meta">
@@ -64,7 +72,7 @@
     </div>
     <div class="composer">
       {% if current.channel == 'whatsapp' and not wa_window %}<div class="flash warn mb1"><span>More than 24 hours since {{ person.first_name or 'they' }} last wrote: WhatsApp only allows an approved template until they reply.</span></div>{% endif %}
-      <form method="post" action="{{ url_for('inbox.reply', conversation_id=current.id) }}" class="stack" data-channel-form data-channel="{{ current.channel }}" data-person-id="{{ person.id }}">
+      <form method="post" action="{{ url_for('inbox.reply', conversation_id=current.id) }}" enctype="multipart/form-data" class="stack" data-channel-form data-channel="{{ current.channel }}" data-person-id="{{ person.id }}">
         {{ csrf_field() }}<input type="hidden" name="status" value="{{ status }}">
         {% if current.channel == 'email' %}<input type="text" name="subject" placeholder="Subject (blank = Re: last message)">
         {% if mailboxes|length > 1 %}<label class="field"><span class="lbl">Send from</span><select name="mailbox_id"><option value="">Same mailbox as this thread</option>{% for m in mailboxes %}<option value="{{ m.id }}">{{ m.name }} · {{ m.email }}</option>{% endfor %}</select></label>{% endif %}{% endif %}
@@ -76,6 +84,9 @@
           <input type="hidden" name="wa_language" value="en_US">
         </div>
         <div class="wa-fields hidden" data-wa-fields></div>
+        <label class="field small"><span class="lbl">Attach a picture or file {% if not wa_window %}<span class="faint">(only once they have written in the last 24 hours)</span>{% endif %}</span>
+          <input type="file" name="attachment" accept="{{ media_accept }}" {{ 'disabled' if not wa_window }}>
+          <span class="muted">JPG, PNG, PDF, Word, Excel, PowerPoint, MP4, MP3 or OGG, up to 16 MB. The text above becomes the caption.</span></label>
         {% endif %}
         <div class="row">
           <button class="btn btn-primary" data-once="1">{{ icon('send') }} Send</button>

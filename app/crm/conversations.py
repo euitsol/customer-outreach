@@ -7,7 +7,7 @@ from sqlalchemy import func
 from app import mailboxes, mailer, settings as app_settings
 from app.channels import account_for, whatsapp
 from app.clock import utcnow
-from app.crm import audit, normalize, people as people_svc
+from app.crm import audit, media as media_svc, normalize, people as people_svc
 from app.models import Conversation, ConversationMessage, Enrollment, Event, Person
 
 
@@ -131,7 +131,8 @@ def record_whatsapp_inbound(session, item):
     conv = get_or_create(session, person, "whatsapp")
     msg, new = add_message(session, conv, direction="in", body=item.get("text"), sender=phone,
                            external_id=item.get("id"), when=item.get("timestamp"),
-                           meta={"type": item.get("type"), "context_id": item.get("context_id")})
+                           meta={"type": item.get("type"), "context_id": item.get("context_id"),
+                                 **({"media": item["media"]} if item.get("media") else {})})
     if new:
         from app.services import set_whatsapp_status
         set_whatsapp_status(session, person, "verified")
@@ -266,9 +267,11 @@ def whatsapp_window_open(conv, now=None):
 
 
 def send(session, person, channel, body, *, subject=None, conversation=None, user=None, actor=None,
-         template=None, template_language="en_US", template_params=None, settings=None, mailbox_id=None):
+         template=None, template_language="en_US", template_params=None, settings=None, mailbox_id=None,
+         attachment=None):
     """Send a one-to-one message now and record it. Raises SendBlocked / mailer.SendError /
     whatsapp.WhatsAppError. A failed attempt is still recorded (status failed) before re-raising.
+    `attachment` is a stored MediaFile (WhatsApp only: an image, video, audio or document; `body` is its caption).
     Email goes out from `mailbox_id`, else the mailbox that last wrote in this thread, else the default."""
     if person.do_not_contact:
         raise SendBlocked(f"{person.display_name} is marked do-not-contact.")
@@ -282,6 +285,8 @@ def send(session, person, channel, body, *, subject=None, conversation=None, use
     s = settings or app_settings.load(session)
 
     if channel == "email":
+        if attachment is not None:
+            raise SendBlocked("Files can only be attached to WhatsApp messages for now.")
         if not person.email:
             raise SendBlocked("This person has no email address.")
         if not body:
@@ -326,14 +331,18 @@ def send(session, person, channel, body, *, subject=None, conversation=None, use
         wa_id = normalize.whatsapp_id(number)
         if not wa_id:
             raise SendBlocked("This person has no phone / WhatsApp number in international format.")
-        if not template and not body:
+        if attachment is not None and template:
+            raise SendBlocked("A template can't carry a file. Send the file on its own (free text) while the "
+                              "24-hour window is open.")
+        if not template and not body and attachment is None:
             raise SendBlocked("Write a message first.")
         from app.services import is_phone_suppressed
         if is_phone_suppressed(session, number):
             raise SendBlocked(f"{number} can't receive WhatsApp (marked invalid).")
         if not template and not whatsapp_window_open(conv, now):
             raise SendBlocked("More than 24 hours since this person last wrote on WhatsApp: "
-                              "send an approved template message instead.")
+                              "send an approved template message instead"
+                              + (" (files can be sent once they reply)." if attachment is not None else "."))
         tpl_meta = None
         if template:
             template_params = [str(v).strip() for v in (template_params or [])]
@@ -349,21 +358,30 @@ def send(session, person, channel, body, *, subject=None, conversation=None, use
                 shown = f"[template {template}] " + " | ".join(template_params)
                 tpl_meta = {"template": template, "params": template_params}
             tpl_meta["language"] = template_language
+        elif attachment is not None:
+            shown = body or f"[{media_svc.kind(attachment.content_type)}] {attachment.filename}"
+            tpl_meta = {"media": [media_svc.describe(attachment)]}
         else:
             shown = body
         try:
             if template:
                 wamid = whatsapp.send_template(wa_id, template, template_language, template_params)
+            elif attachment is not None:
+                wamid = whatsapp.send_media(wa_id, media_svc.public_url(attachment), body)
             else:
                 wamid = whatsapp.send_text(wa_id, body)
         except whatsapp.WhatsAppError as e:
-            add_message(session, conv, direction="out", body=shown, recipient=number, status="failed",
-                        error=str(e)[:1000], user_id=user.id if user else None, when=now,
-                        meta=tpl_meta)
+            failed, _ = add_message(session, conv, direction="out", body=shown, recipient=number, status="failed",
+                                    error=str(e)[:1000], user_id=user.id if user else None, when=now,
+                                    meta=tpl_meta)
+            if attachment is not None:
+                attachment.conversation_message_id = failed.id
             raise
         m, _ = add_message(session, conv, direction="out", body=shown, recipient=number, status="sent",
                            external_id=wamid, user_id=user.id if user else None, when=now,
                            meta=tpl_meta)
+        if attachment is not None:
+            attachment.conversation_message_id = m.id
     else:
         raise SendBlocked(f"Channel '{channel}' is not available yet.")
 

@@ -222,6 +222,11 @@ browser* ticked, press *Turn on notifications in this browser* once, and write t
 with the country code (up to ten). Keep the panel open in a tab, and switch off voicemail on those phones.
 Unanswered calls are listed as **Missed**.
 
+**Pictures and files on WhatsApp.** In a WhatsApp thread (or on the person's page) choose a file under *Attach a
+picture or file*; the text you type becomes its caption. One file per message: JPG, PNG, PDF, Word, Excel,
+PowerPoint, MP4, MP3 or OGG, up to 16 MB, and only while the 24-hour window is open. Pictures, voice notes, videos
+and documents that people send you are shown in the thread.
+
 ## 7. Deals and the pipeline
 
 ![Deals board](images/04-deals.png)

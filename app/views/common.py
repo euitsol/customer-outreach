@@ -141,3 +141,12 @@ def wa_values(form):
     if not values and form.get("wa_params"):
         values = [v.strip() for v in form["wa_params"].split("|") if v.strip()]
     return values
+
+
+def form_attachment():
+    """The file uploaded with a message form, stored for sending (None: no file). Raises media.BadFile."""
+    from app.crm import media
+    upload = request.files.get("attachment")
+    if upload is None or not upload.filename:
+        return None
+    return media.store(db(), upload, current_user())

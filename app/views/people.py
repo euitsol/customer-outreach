@@ -12,7 +12,8 @@ from app import mailboxes, mailer, phone_lookup
 from app.channels import whatsapp
 from app.clock import utcnow
 from app.crm import (
-    activities as activities_svc, conversations as conv_svc, custom_fields as cf_svc, people as people_svc,
+    activities as activities_svc, conversations as conv_svc, custom_fields as cf_svc, media as media_svc,
+    people as people_svc,
 )
 from app.models import (
     Campaign, Company, Consent, ContactPoint, Conversation, Deal, Enrollment, Person, Tag, Template, User,
@@ -20,7 +21,8 @@ from app.models import (
 )
 from app.services import EnrollError, enroll, enroll_people
 from app.views.common import (
-    actor, back, current_user, db, err, form_ids, get_or_404, int_arg, ok, paginate, settings_now, warn, wa_values,
+    actor, back, current_user, db, err, form_attachment, form_ids, get_or_404, int_arg, ok, paginate, settings_now,
+    warn, wa_values,
 )
 
 bp = Blueprint("people", __name__)
@@ -270,6 +272,7 @@ def detail(person_id):
         channels={"email": mailboxes.ready(sess), "whatsapp": whatsapp.configured()},
         mailboxes=mailboxes.usable(sess),
         wa_templates=sess.query(Template).filter(Template.channel == "whatsapp").order_by(Template.name).all(),
+        media_accept=media_svc.ACCEPT,
         email_templates=sess.query(Template).filter(Template.channel == "email").order_by(Template.name).all(),
         tags=", ".join(t.name for t in p.tags), can_verify=bool(phone_lookup.pending_numbers(sess, [p.id])),
         **_choices(sess))
@@ -441,11 +444,11 @@ def message(person_id):
                           user=current_user(), actor=actor(), template=template,
                           template_language=(request.form.get("wa_language") or "en_US").strip(),
                           template_params=params, settings=settings_now(),
-                          mailbox_id=int_arg("mailbox_id", None, request.form))
+                          mailbox_id=int_arg("mailbox_id", None, request.form), attachment=form_attachment())
         sess.commit()
         ok(f"{channel.capitalize()} sent.")
         return redirect(url_for("inbox.index", c=m.conversation_id))
-    except conv_svc.SendBlocked as e:
+    except (conv_svc.SendBlocked, media_svc.BadFile) as e:
         sess.rollback()
         err(str(e))
     except (mailer.SendError, whatsapp.WhatsAppError) as e:

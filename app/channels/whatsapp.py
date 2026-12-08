@@ -77,6 +77,15 @@ def send_text(to_wa_id, body, client=None):
     return _post({"To": _to(to_wa_id), "Body": body[:1600]}, client=client)
 
 
+def send_media(to_wa_id, media_url, body=None, client=None):
+    """One file (image, video, audio, document) that Twilio downloads from `media_url`; `body` is the caption.
+    Like free text, only inside the 24-hour window."""
+    data = {"To": _to(to_wa_id), "MediaUrl": media_url}
+    if body:
+        data["Body"] = body[:1600]
+    return _post(data, client=client)
+
+
 def send_template(to_wa_id, name, language=None, body_params=None, client=None):
     """`name` is the template's Content SID (HX...); `language` is unused (a Content SID is one language)."""
     data = {"To": _to(to_wa_id), "ContentSid": name}
@@ -113,10 +122,31 @@ def parse_webhook(payload):
         text = f"[{p.get('MediaContentType0') or 'media'}] {text}".strip()
     elif p.get("Latitude"):
         text = f"[location] {p.get('Latitude')},{p.get('Longitude')}"
-    return [("message", {"id": sid, "from": (p.get("From") or "").replace("whatsapp:", ""),
+    media = [{"url": p[f"MediaUrl{i}"], "type": p.get(f"MediaContentType{i}") or ""}
+             for i in range(int(p.get("NumMedia") or 0)) if p.get(f"MediaUrl{i}")]
+    return [("message", {"id": sid, "from": (p.get("From") or "").replace("whatsapp:", ""), "media": media,
                          "name": p.get("ProfileName"), "timestamp": utcnow(), "text": text,
                          "type": "media" if int(p.get("NumMedia") or 0) > 0 else "text",
                          "context_id": p.get("OriginalRepliedMessageSid"), "raw": dict(p)})]
+
+
+def fetch_media(url, client=None):
+    """Download a file a person sent us (Twilio keeps it; the address needs our credentials).
+    Returns (bytes, content type)."""
+    if not url.startswith("https://api.twilio.com/"):
+        raise WhatsAppError("That is not a Twilio media address.")
+    auth = (config.TWILIO_ACCOUNT_SID, config.TWILIO_AUTH_TOKEN)
+    try:
+        if client is not None:
+            resp = client.get(url, auth=auth, follow_redirects=True)
+        else:
+            with httpx.Client(timeout=30) as c:
+                resp = c.get(url, auth=auth, follow_redirects=True)
+    except httpx.HTTPError as e:
+        raise WhatsAppError(f"Could not reach Twilio: {e}")
+    if resp.status_code >= 400:
+        raise WhatsAppError(f"Twilio no longer has this file (HTTP {resp.status_code}).")
+    return resp.content, resp.headers.get("content-type", "application/octet-stream").split(";")[0]
 
 
 # ---------------------------------------------------------------------- templates (Twilio Content API)

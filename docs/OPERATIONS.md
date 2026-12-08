@@ -122,6 +122,11 @@ Restoring an older backup is fine: the containers migrate it forward on start.
    SID (`HX...`) in *Templates* (channel WhatsApp) to use them outside the 24-hour window. Template
    placeholders `{{1}}`, `{{2}}` are filled from "template values".
 
+Attachments sent over WhatsApp are stored in the database (`media_files`, so they are in every backup) and
+Twilio downloads them from `https://<TRACK_BASE_URL host>/t/m/<token>/<name>`: that path must stay public, like
+the other `/t/` links. If a reverse proxy limits upload size, allow at least 16 MB (nginx:
+`client_max_body_size 20m;`). Files people send are fetched from Twilio when someone opens the thread.
+
 Webhooks are verified with Twilio's `X-Twilio-Signature` and stored in `webhook_events` (unique per
 message/status), so retries never create duplicates. A reply of STOP / UNSUBSCRIBE / CANCEL / END / QUIT
 revokes the person's WhatsApp consent.

@@ -8,6 +8,11 @@
   registered by Twilio Content SID (`HX...`), and a STOP reply opts the person out of WhatsApp.
 
 ### Added
+- **WhatsApp pictures and files**: attach one file (JPG, PNG, PDF, Word, Excel, PowerPoint, MP4, MP3, OGG; up to
+  16 MB) to a WhatsApp reply in the Inbox or on the person page, with the message as its caption; allowed while
+  the 24-hour window is open. Pictures, voice notes, videos and documents people send now show in the thread
+  (they used to appear only as `[image/jpeg]`). Files are kept in the new table `media_files` (migration 0007)
+  and served to Twilio from `/t/m/<token>/<name>`.
 - **Incoming calls**: calls to the Twilio number ring in every open tab of the panel (a card with Answer /
   Decline on any page, the caller's name when known, an optional desktop notification) and, at the same time, on
   up to ten phones listed under *Calls > When someone calls*. The first to answer gets the caller; unanswered

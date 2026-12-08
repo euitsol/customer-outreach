@@ -5,7 +5,7 @@ from flask import Blueprint, Response, abort, redirect, render_template, request
 
 from app.clock import utcnow
 from app.crm import people as people_svc
-from app.models import ClickLink, Enrollment, Event, Message
+from app.models import ClickLink, Enrollment, Event, MediaFile, Message
 from app.services import mark_unsubscribed
 from app.views.common import db
 
@@ -85,3 +85,17 @@ def unsubscribe(token):
     mark_unsubscribed(s, enrollment)
     s.commit()
     return render_template("unsubscribe.html", token=token, done=True)
+
+
+@bp.route("/t/m/<token>/<path:filename>")
+def media(token, filename):
+    """A file attached to an outgoing WhatsApp message. Twilio downloads it from here; the token is the key."""
+    f = db().query(MediaFile).filter(MediaFile.token == token).first()
+    if f is None:
+        abort(404)
+    resp = Response(f.data, mimetype=f.content_type)
+    resp.headers["Cache-Control"] = "private, max-age=86400"
+    resp.headers["Content-Disposition"] = (
+        ("inline" if f.content_type.startswith(("image/", "audio/", "video/")) else "attachment")
+        + f'; filename="{f.filename}"')
+    return resp

@@ -18,6 +18,7 @@ app/
     companies.py       get_or_create by domain / name, update, delete
     deals.py           pipelines, create / move / update, board, forecast
     activities.py      notes / calls / meetings, tasks
+    media.py           message attachments: allowed types, store an upload, public address
     conversations.py   inbox threads, inbound email & WhatsApp, outbound send (email / WhatsApp)
     calls.py           softphone calls: approve + log a call, Twilio progress, call log
     custom_fields.py   definitions + typed coercion of values into `attributes`

@@ -2,15 +2,15 @@
 import re
 from types import SimpleNamespace
 
-from flask import Blueprint, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, jsonify, redirect, render_template, request, url_for
 from sqlalchemy.orm import selectinload
 
 from app import mailboxes, mailer, merge
 from app.channels import whatsapp
-from app.crm import conversations as conv_svc
+from app.crm import conversations as conv_svc, media as media_svc
 from app.models import Conversation, ConversationMessage, Person, Template, User
 from app.views.common import (
-    actor, current_user, db, err, get_or_404, int_arg, ok, paginate, settings_now, wa_values,
+    actor, current_user, db, err, form_attachment, get_or_404, int_arg, ok, paginate, settings_now, wa_values,
 )
 
 bp = Blueprint("inbox", __name__)
@@ -57,7 +57,7 @@ def index():
         filters=FILTERS, mine=mine, users=sess.query(User).filter(User.is_active == True).all(),  # noqa: E712
         wa_window=conv_svc.whatsapp_window_open(current) if current is not None and current.channel == "whatsapp" else None,
         channels={"email": bool(boxes), "whatsapp": whatsapp.configured()}, mailboxes=boxes,
-        templates=sess.query(Template).order_by(Template.name).all())
+        templates=sess.query(Template).order_by(Template.name).all(), media_accept=media_svc.ACCEPT)
 
 
 @bp.route("/inbox/<int:conversation_id>/reply", methods=["POST"])
@@ -71,18 +71,36 @@ def reply(conversation_id):
                       conversation=conv, user=current_user(), actor=actor(), template=template,
                       template_language=(request.form.get("wa_language") or "en_US").strip(),
                       template_params=params, settings=settings_now(),
-                      mailbox_id=int_arg("mailbox_id", None, request.form))
+                      mailbox_id=int_arg("mailbox_id", None, request.form), attachment=form_attachment())
         if request.form.get("close") == "1":
             conv_svc.set_status(sess, conv, "closed", actor())
         sess.commit()
         ok("Sent.")
-    except conv_svc.SendBlocked as e:
+    except (conv_svc.SendBlocked, media_svc.BadFile) as e:
         sess.rollback()
         err(str(e))
     except (mailer.SendError, whatsapp.WhatsAppError) as e:
         sess.commit()
         err(f"Not sent: {e}")
     return redirect(url_for("inbox.index", c=conversation_id, status=request.form.get("status") or "open"))
+
+
+@bp.route("/inbox/media/<int:message_id>/<int:n>")
+def media(message_id, n):
+    """A picture or file a person sent on WhatsApp, fetched from Twilio for the signed-in reader."""
+    m = get_or_404(ConversationMessage, message_id)
+    files = (m.meta or {}).get("media") or []
+    if m.direction != "in" or n >= len(files) or not files[n].get("url"):
+        abort(404)
+    try:
+        data, content_type = whatsapp.fetch_media(files[n]["url"])
+    except whatsapp.WhatsAppError:
+        abort(404)
+    resp = Response(data, mimetype=files[n].get("type") or content_type)
+    resp.headers["Cache-Control"] = "private, max-age=86400"
+    if media_svc.kind(resp.mimetype) == "document":
+        resp.headers["Content-Disposition"] = "attachment"
+    return resp
 
 
 @bp.route("/inbox/<int:conversation_id>/status", methods=["POST"])

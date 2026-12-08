@@ -17,10 +17,10 @@ Postgres) and is described by `custom_fields`; join tables are explicit (person_
 deal_people) so they can carry their own columns.
 """
 from sqlalchemy import (
-    Boolean, Column, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Table, Text,
+    Boolean, Column, Date, DateTime, ForeignKey, Index, Integer, LargeBinary, Numeric, String, Table, Text,
     UniqueConstraint, func,
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import deferred, relationship
 
 from app.clock import utcnow
 from app.db import Base, BigID, JSONDict, JSONList
@@ -527,6 +527,23 @@ class ConversationMessage(Base):
         UniqueConstraint("channel", "external_id", name="uq_conversation_messages_channel_external"),
         Index("ix_conversation_messages_conversation", "conversation_id", "id"),
     )
+
+
+class MediaFile(Base):
+    """A file attached to an outgoing message (WhatsApp image, document, ...). Kept in the database so it
+    is backed up with everything else; Twilio downloads it from the public /t/m/<token>/<name> address."""
+    __tablename__ = "media_files"
+    id = Column(Integer, primary_key=True)
+    token = Column(String(64), nullable=False)                        # unguessable part of the public URL
+    filename = Column(String(255), nullable=False)
+    content_type = Column(String(100), nullable=False)
+    size = Column(Integer, nullable=False)
+    data = deferred(Column(LargeBinary, nullable=False))
+    conversation_message_id = Column(BigID, ForeignKey("conversation_messages.id", ondelete="CASCADE"), index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    created_at = _created()
+
+    __table_args__ = (UniqueConstraint("token", name="uq_media_files_token"),)
 
 
 class WebhookEvent(Base):

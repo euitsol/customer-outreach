@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import hmac
+import io
 import json
 import re
 from email import message_from_string
@@ -14,7 +15,7 @@ from app.crm import apikeys, people as people_svc
 from app.db import SessionLocal
 from app.models import (
     Activity, AuditLog, Campaign, Company, Consent, ContactPoint, Conversation, ConversationMessage, Deal,
-    Enrollment, Person, PipelineStage, Task, Template, User, WebhookEvent,
+    Enrollment, MediaFile, Person, PipelineStage, Task, Template, User, WebhookEvent,
 )
 from app.services import create_default_steps
 from app.web import app
@@ -308,6 +309,65 @@ def test_whatsapp_inbound_reply_and_status(client, wa):
     _twilio(anon, "/webhooks/twilio/whatsapp", dict(inbound, MessageSid="SMIN2", Body="STOP"))
     s.expire_all()
     assert s.query(Consent).filter_by(person_id=maeve.id, channel="whatsapp").one().status == "revoked"
+    s.close()
+
+
+def test_whatsapp_pictures_and_files_both_ways(client, wa, monkeypatch):
+    anon = app.test_client()
+    # they send a photo: the thread keeps where Twilio stores it and shows it through the panel
+    _twilio(anon, "/webhooks/twilio/whatsapp", {
+        "MessageSid": "SMPIC1", "From": "whatsapp:+353872223344", "To": "whatsapp:+14155238886", "ProfileName": "Pia Photo",
+        "Body": "our shop front", "NumMedia": "1", "MediaContentType0": "image/jpeg",
+        "MediaUrl0": "https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages/SMPIC1/Media/ME1"})
+    s = SessionLocal()
+    pia = s.query(Person).filter_by(phone="+353872223344").one()
+    conv = s.query(Conversation).filter_by(person_id=pia.id, channel="whatsapp").one()
+    inbound = s.query(ConversationMessage).filter_by(conversation_id=conv.id).one()
+    assert inbound.meta["media"] == [{"url": "https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages/SMPIC1/Media/ME1",
+                                      "type": "image/jpeg"}]
+    fetched = []
+    monkeypatch.setattr(whatsapp, "fetch_media", lambda url, client=None: (fetched.append(url) or b"JPEGDATA", "image/jpeg"))
+    thread = client.get(f"/inbox?c={conv.id}").get_data(as_text=True)
+    assert f'<img src="/inbox/media/{inbound.id}/0"' in thread and 'name="attachment"' in thread
+    shown = client.get(f"/inbox/media/{inbound.id}/0")
+    assert shown.data == b"JPEGDATA" and shown.mimetype == "image/jpeg" and fetched[0].endswith("/Media/ME1")
+    assert client.get(f"/inbox/media/{inbound.id}/5").status_code == 404
+    assert anon.get(f"/inbox/media/{inbound.id}/0").status_code == 302            # panel users only
+
+    def reply(**fields):
+        fields["csrf_token"] = token(client)
+        return client.post(f"/inbox/{conv.id}/reply", data=fields, content_type="multipart/form-data")
+
+    # we answer with a picture and a caption: Twilio gets a public address it can download from
+    reply(body="Here is the mock-up", attachment=(io.BytesIO(b"\x89PNG fake"), "mock up (v2).png"))
+    assert wa[-1]["Body"] == "Here is the mock-up" and wa[-1]["To"] == "whatsapp:+353872223344"
+    url = wa[-1]["MediaUrl"]
+    assert url.startswith("https://track.example.com/t/m/") and url.endswith("/mock%20up%20_v2_.png")
+    public = anon.get(url.replace("https://track.example.com", ""))              # no login: Twilio fetches it
+    assert public.status_code == 200 and public.data == b"\x89PNG fake" and public.mimetype == "image/png"
+    s.expire_all()
+    out = s.query(ConversationMessage).filter_by(conversation_id=conv.id, direction="out").one()
+    f = s.query(MediaFile).one()
+    assert out.meta["media"][0]["name"] == "mock up _v2_.png" and f.conversation_message_id == out.id and f.size == 9
+    assert f'/t/m/{f.token}/' in client.get(f"/inbox?c={conv.id}").get_data(as_text=True)
+
+    # a document without a caption
+    reply(attachment=(io.BytesIO(b"%PDF-1.4"), "quote.pdf"))
+    assert "Body" not in wa[-1] and wa[-1]["MediaUrl"].endswith("/quote.pdf")
+    s.expire_all()
+    assert s.query(ConversationMessage).filter_by(conversation_id=conv.id, direction="out").count() == 2
+    assert "[document] quote.pdf" in client.get(f"/inbox?c={conv.id}").get_data(as_text=True)
+
+    # refused before anything reaches Twilio: a kind WhatsApp can't deliver, a template with a file, a closed window
+    sent = len(wa)
+    reply(body="run this", attachment=(io.BytesIO(b"MZ"), "tool.exe"))
+    reply(wa_template="HXtest", wa_param=["Pia", "Sam"], attachment=(io.BytesIO(b"x"), "a.png"))
+    conv = s.get(Conversation, conv.id)
+    conv.last_inbound_at = conv.last_inbound_at.replace(year=2020)
+    s.commit()
+    reply(body="late", attachment=(io.BytesIO(b"x"), "late.png"))
+    assert len(wa) == sent and s.query(MediaFile).count() == 2
+    assert anon.get("/t/m/nope/x.png").status_code == 404
     s.close()
 
 

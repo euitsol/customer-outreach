@@ -23,6 +23,13 @@ The inbox is where you answer people. Replies to your campaign emails and incomi
 
 You can send free text only within 24 hours of the person's last message. After that WhatsApp requires an **approved template**, created and approved in Twilio and registered (by its Content SID) under [Templates](/help/templates) with channel WhatsApp. The composer tells you which applies. When you pick a template, the composer shows **one box per value**, each with a hint of where it goes in the text (and Twilio's example). Known values such as the first name are filled in for you. A live preview shows exactly what the person will get, and every box must be filled. The thread then shows the **actual message sent**, with the template name and SID in small text underneath.
 
+## Pictures and files on WhatsApp
+
+* **Sending:** in a WhatsApp thread, choose a file under **Attach a picture or file**, write an optional caption in the message box, and press **Send**. You can also do this from the person's page. One file per message.
+* **What you can send:** pictures (JPG, PNG), PDF, Word, Excel and PowerPoint documents, MP4 video, MP3 or OGG audio, up to 16 MB each.
+* **When:** only while the 24-hour window is open, the same as free text. A template message cannot carry a file from here.
+* **Receiving:** pictures, voice notes, videos and documents people send you appear in the thread. Click a picture to open it full size.
+
 ## Good to know
 
 * A reply on any channel stops that person's automatic campaign emails.
