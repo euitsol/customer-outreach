@@ -36,10 +36,12 @@ def test_tools_are_registered_with_annotations():
     async def go():
         return await mcp_server.server.list_tools()
     tools = {t.name: t for t in anyio.run(go)}
-    for name in ("search", "get_person", "create_person", "update_person", "create_deal", "update_deal",
+    for name in ("search", "get_person", "create_person", "update_person", "check_contacts", "create_people", "create_deal", "update_deal",
                  "log_activity", "create_task", "enroll_in_campaign", "send_message", "get_conversation"):
         assert name in tools, name
     assert tools["search"].annotations.read_only_hint is True
+    assert tools["check_contacts"].annotations.read_only_hint is True
+    assert tools["create_people"].annotations.read_only_hint is False
     assert tools["send_message"].annotations.open_world_hint is True
     assert tools["merge_people"].annotations.destructive_hint is True
 
@@ -87,6 +89,79 @@ def test_claude_workflow(keys, monkeypatch):
     assert labels == {"mcp: claude rw"}
     assert s.get(Person, p["id"]).lifecycle_stage == "opportunity"
     s.close()
+
+
+def test_check_and_create_contacts_in_bulk(keys, monkeypatch):
+    rw, ro = keys["rw"], keys["ro"]
+    first = call("create_people", {"tags": ["expo-2026"], "people": [
+        {"name": "Aoife Brennan", "email": "aoife@quaycafe.ie", "company": "Quay Cafe", "domain": "quaycafe.ie",
+         "job_title": "Owner", "tags": ["cafe"]},
+        {"first_name": "Brian", "last_name": "Daly", "phone": "+353 87 555 0101", "company": "Daly Motors"},
+        {"name": "Ciara Nolan"},
+        {"email": "not-an-email"},
+        {"job_title": "nobody"},
+        {"name": "Aoife Again", "email": "AOIFE@quaycafe.ie"},              # same email, later in the same list
+    ]}, rw, monkeypatch)
+    assert (first["created"], first["skipped"], first["errors"], first["total"]) == (3, 1, 2, 6)
+    assert [r["status"] for r in first["results"]] == ["created", "created", "created", "error", "error", "skipped"]
+    assert "not an email" in first["results"][3]["reason"] and first["results"][5]["person_id"] == first["results"][0]["person_id"]
+    s = SessionLocal()
+    aoife = s.get(Person, first["results"][0]["person_id"])
+    assert (aoife.full_name, aoife.company.domain, aoife.job_title) == ("Aoife Brennan", "quaycafe.ie", "Owner")
+    assert sorted(t.name for t in aoife.tags) == ["cafe", "expo-2026"] and aoife.source == "claude"
+    assert s.query(AuditLog).filter_by(entity_type="person", entity_id=str(aoife.id), action="create").one().actor_type == "mcp"
+    s.close()
+
+    checked = call("check_contacts", {"contacts": [
+        {"email": "Aoife@QuayCafe.ie"},                                     # 1 same email
+        {"name": "Someone Else", "phone": "087 555 0101"},                  # 2 same phone, written locally
+        {"name": "aoife brennan", "company": "quay cafe"},                  # 3 same name at the same business
+        {"name": "Ciara Nolan"},                                            # 4 same name, nothing else: maybe
+        {"name": "Ciara Nolan", "email": "ciara@elsewhere.ie"},             # 5 same name, but the email is unknown
+        {"domain": "https://www.quaycafe.ie/menu"},                         # 6 just a business we know
+        {"company": "Brand New Bakery", "domain": "brandnewbakery.ie"},     # 7 just a business we don't know
+        {"name": "Dermot Flynn", "email": "dermot@quaycafe.ie"},            # 8 new person at a known business
+        {},                                                                 # 9 nothing to match on
+    ]}, ro, monkeypatch)
+    assert [r["status"] for r in checked["results"]] == [
+        "exists", "exists", "exists", "possible", "possible", "exists", "new", "new", "invalid"]
+    assert [r.get("matched_on") for r in checked["results"][:6]] == [
+        ["email"], ["phone"], ["name", "company"], ["name"], ["name"], ["company"]]
+    assert (checked["exists"], checked["possible"], checked["new"], checked["invalid"]) == (4, 2, 2, 1)
+    assert checked["results"][0]["person"]["id"] == aoife.id and checked["results"][1]["person"]["name"] == "Brian Daly"
+    assert checked["results"][5]["company"] == {"id": checked["results"][7]["company"]["id"], "name": "Quay Cafe",
+                                                "domain": "quaycafe.ie", "people": 1}
+    assert "person" not in checked["results"][7] and "company" not in checked["results"][6]
+
+    # a read-only key can check but not create; a dry run saves nothing
+    with pytest.raises(ToolError, match="'write' permission"):
+        call("create_people", {"people": [{"name": "X Y"}]}, ro, monkeypatch)
+    s = SessionLocal()
+    before = s.query(Person).count()
+    dry = call("create_people", {"dry_run": True, "people": [{"name": "Dermot Flynn", "email": "dermot@quaycafe.ie"},
+                                                             {"name": "Ciara Nolan"}]}, rw, monkeypatch)
+    assert [r["status"] for r in dry["results"]] == ["would_create", "skipped"] and dry["dry_run"] is True
+    assert "tell them apart" in dry["results"][1]["reason"] and s.query(Person).count() == before
+
+    # update_existing fills the gaps and never overwrites; a namesake with their own email is a new person
+    again = call("create_people", {"update_existing": True, "people": [
+        {"name": "Changed Name", "email": "aoife@quaycafe.ie", "phone": "+353 1 555 0202", "job_title": "Manager"},
+        {"name": "Brian Daly", "company": "Daly Motors", "email": "brian@dalymotors.ie"},
+        {"name": "Ciara Nolan", "email": "ciara@elsewhere.ie"},
+    ]}, rw, monkeypatch)
+    assert [r["status"] for r in again["results"]] == ["updated", "updated", "created"]
+    s.expire_all()
+    aoife = s.get(Person, aoife.id)
+    assert (aoife.full_name, aoife.job_title, aoife.phone) == ("Aoife Brennan", "Owner", "+35315550202")
+    brian = s.get(Person, first["results"][1]["person_id"])
+    assert brian.email == "brian@dalymotors.ie" and again["results"][1]["person_id"] == brian.id
+    assert s.query(Person).count() == before + 1
+    s.close()
+
+    with pytest.raises(ToolError, match="At most 500"):
+        call("check_contacts", {"contacts": [{"email": f"p{i}@x.ie"} for i in range(501)]}, ro, monkeypatch)
+    with pytest.raises(ToolError, match="Give a list"):
+        call("create_people", {"people": []}, rw, monkeypatch)
 
 
 def test_http_transport_requires_a_key(keys):

@@ -18,7 +18,7 @@ from app.channels import whatsapp
 from app.clock import utcnow
 from app.crm import (
     activities as activities_svc, companies as companies_svc, conversations as conv_svc,
-    custom_fields as cf_svc, deals as deals_svc, people as people_svc, serialize as ser,
+    custom_fields as cf_svc, deals as deals_svc, normalize, people as people_svc, serialize as ser,
 )
 from app.models import (
     Activity, Campaign, Company, Conversation, ConversationMessage, Deal, Enrollment, Mailbox, Person, Pipeline,
@@ -143,6 +143,184 @@ def create_person(session, actor, data):
         people_svc.add_tags(session, person, data["tags"])
     session.flush()
     return ser.person(person, detail=True)
+
+
+# ---- many contacts at once (lists Claude or a script brings in)
+
+MAX_BULK = 500
+_CONTACT_KEYS = ("name", "first_name", "last_name", "email", "phone", "job_title", "company", "company_website",
+                 "domain", "website")
+
+
+def _contact(row):
+    """One row of a bulk call, tidied: strings trimmed, `name` split into first / last, the business's
+    address taken from `domain`, `website` or `company_website`."""
+    if not isinstance(row, dict):
+        raise ValueError("Each contact must be an object with fields such as name, email, phone, company, domain.")
+    c = {k: str(row[k]).strip() for k in _CONTACT_KEYS if row.get(k) not in (None, "")}
+    if c.get("name") and not (c.get("first_name") or c.get("last_name")):
+        first, last = normalize.split_name(c["name"])
+        c.update({k: v for k, v in (("first_name", first), ("last_name", last)) if v})
+    c["site"] = c.get("company_website") or c.get("website") or c.get("domain")
+    return c
+
+
+def _rows(items, what):
+    if not isinstance(items, list) or not items:
+        raise ValueError(f"Give a list of {what}.")
+    if len(items) > MAX_BULK:
+        raise ValueError(f"At most {MAX_BULK} {what} per call; send the rest in another call.")
+    return items
+
+
+def _brief(p):
+    return {"id": p.id, "name": p.full_name or None, "email": p.email, "phone": p.phone,
+            "job_title": p.job_title, "company": p.company.name if p.company else None,
+            "do_not_contact": bool(p.do_not_contact)}
+
+
+def _people_named(session, c, company=None, limit=5):
+    """People whose name is exactly this (any letter case); within `company` when given."""
+    first, last = (c.get("first_name") or "").lower(), (c.get("last_name") or "").lower()
+    if not (first or last):
+        return []
+    q = session.query(Person)
+    if first:
+        q = q.filter(func.lower(func.coalesce(Person.first_name, "")) == first)
+    if last:
+        q = q.filter(func.lower(func.coalesce(Person.last_name, "")) == last)
+    elif company is None:
+        return []                                   # a first name alone matches half the database
+    if company is not None:
+        q = q.filter(Person.company_id == company.id)
+    return q.order_by(Person.id).limit(limit).all()
+
+
+def _match(session, c):
+    """Who in the CRM this contact is. Returns (status, matched_on, person, others, company):
+    exists (same email or phone, or same name at the same company), possible (same name only) or new."""
+    domain = normalize.domain_from_url(c.get("site")) or normalize.company_domain_from_email(c.get("email"))
+    company = companies_svc.find(session, c.get("company"), domain) if (c.get("company") or domain) else None
+    person = people_svc.find_by_email(session, c["email"]) if c.get("email") else None
+    if person is not None:
+        return "exists", ["email"], person, [], company or person.company
+    person = people_svc.find_by_phone(session, c["phone"]) if c.get("phone") else None
+    if person is not None:
+        return "exists", ["phone"], person, [], company or person.company
+    if company is not None:
+        same = _people_named(session, c, company)
+        if same:
+            return "exists", ["name", "company"], same[0], same[1:], company
+    named = _people_named(session, c)
+    if named:
+        return "possible", ["name"], named[0], named[1:], company
+    if company is not None and not (c.get("email") or c.get("phone") or c.get("first_name") or c.get("last_name")):
+        return "exists", ["company"], None, [], company          # the row is just a business
+    return "new", [], None, [], company
+
+
+def check_contacts(session, contacts):
+    """For each contact say whether it is already in the CRM, matching on email, phone, person name and
+    business name / domain. Read-only."""
+    results, counts = [], {"exists": 0, "possible": 0, "new": 0, "invalid": 0}
+    for i, row in enumerate(_rows(contacts, "contacts"), start=1):
+        try:
+            c = _contact(row)
+            if not any(c.get(k) for k in ("email", "phone", "first_name", "last_name", "company", "site")):
+                raise ValueError("Nothing to match on: give a name, email, phone, company or domain.")
+        except ValueError as e:
+            counts["invalid"] += 1
+            results.append({"row": i, "status": "invalid", "reason": str(e)})
+            continue
+        status, matched_on, person, others, company = _match(session, c)
+        counts[status] += 1
+        out = {"row": i, "status": status, "matched_on": matched_on,
+               "input": {k: v for k, v in c.items() if k != "site" and v}}
+        if person is not None:
+            out["person"] = _brief(person)
+        if others:
+            out["other_matches"] = [_brief(p) for p in others]
+        if company is not None:
+            out["company"] = {"id": company.id, "name": company.name, "domain": company.domain,
+                              "people": session.query(func.count(Person.id))
+                              .filter(Person.company_id == company.id).scalar() or 0}
+        results.append(out)
+    return {"total": len(results), **counts, "results": results}
+
+
+def create_people_bulk(session, actor, people, update_existing=False, tags=None, source=None, dry_run=False):
+    """Create many people in one call. A row that is already in the CRM (same email or phone, or the same
+    name with nothing else to tell them apart) is skipped, or with `update_existing` gets its empty fields
+    filled in (nothing is overwritten). A bad row is reported and the others still go in."""
+    results, counts = [], {"created": 0, "updated": 0, "skipped": 0, "errors": 0}
+
+    def done(i, status, person=None, reason=None, c=None):
+        counts["errors" if status == "error" else status.replace("would_create", "created")] += 1
+        out = {"row": i, "status": status}
+        if person is not None:
+            out.update(person_id=person.id, name=person.full_name or None, email=person.email)
+        elif c:
+            out.update(name=" ".join(filter(None, [c.get("first_name"), c.get("last_name")])) or None,
+                       email=c.get("email"))
+        if reason:
+            out["reason"] = reason
+        results.append(out)
+
+    for i, row in enumerate(_rows(people, "people"), start=1):
+        try:
+            c = _contact(row)
+            if not (c.get("email") or c.get("phone") or c.get("first_name") or c.get("last_name")):
+                raise ValueError("Give at least a name, an email or a phone number.")
+            if c.get("email") and not normalize.email(c["email"]):
+                raise ValueError(f"'{c['email']}' is not an email address.")
+            status, matched_on, existing, _, _ = _match(session, c)
+            if existing is not None and matched_on == ["name"]:
+                if c.get("email") or c.get("phone"):
+                    existing = None             # same name but their own email / phone: a different person
+                else:
+                    done(i, "skipped", existing,
+                         "someone with this name exists; add an email or phone to tell them apart")
+                    continue
+            if existing is not None and not update_existing:
+                done(i, "skipped", existing, f"already in the CRM (same {' and '.join(matched_on)})")
+                continue
+            if dry_run:
+                done(i, "updated" if existing is not None else "would_create", existing, c=c)
+                continue
+            with session.begin_nested():        # one bad row must not undo the others
+                attrs = cf_svc.values_from_api(session, "person", row.get("custom_fields") or {})
+                if existing is not None and "name" in matched_on:
+                    # known by name at this company: upsert would not find them, so give them the new identities
+                    if c.get("email"):
+                        if existing.email:
+                            people_svc.add_contact_point(session, existing, "email", c["email"])
+                        else:
+                            people_svc.set_primary_email(session, existing, c["email"])
+                    if c.get("phone") and not existing.phone:
+                        try:
+                            people_svc.set_primary_phone(session, existing, c["phone"])
+                        except people_svc.IdentityTaken:
+                            pass
+                    if c.get("job_title") and not existing.job_title:
+                        existing.job_title = c["job_title"]
+                    existing.attributes = {**attrs, **(existing.attributes or {})}
+                    person, created = existing, False
+                else:
+                    person, created = people_svc.upsert(
+                        session, email=c.get("email"), phone=c.get("phone"), first_name=c.get("first_name"),
+                        last_name=c.get("last_name"), job_title=c.get("job_title"), company_name=c.get("company"),
+                        company_website=c.get("site"), source=row.get("source") or source or actor.type,
+                        lifecycle_stage=row.get("lifecycle_stage"), attributes=attrs, actor=actor)
+                if created and row.get("lead_status"):
+                    people_svc.update(session, person, {"lead_status": row["lead_status"]}, actor)
+                for value in (row.get("tags"), tags):
+                    if value:
+                        people_svc.add_tags(session, person, value)
+                session.flush()
+            done(i, "created" if created else "updated", person)
+        except (ValueError, LookupError) as e:
+            done(i, "error", reason=str(e), c=row if isinstance(row, dict) else None)
+    return {"total": len(results), **counts, "dry_run": bool(dry_run), "results": results}
 
 
 def update_person(session, actor, person_id, data):

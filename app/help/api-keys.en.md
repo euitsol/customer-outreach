@@ -9,6 +9,7 @@ You can connect Claude (Claude Desktop, Claude Code or claude.ai) to the CRM. Cl
 * "Give me my CRM briefing for today."
 * "Who replied to the Ireland campaign this week, and what do they want?"
 * "Create a deal for Sprout & Co, €18k, stage Qualified, and a task to send the proposal Friday."
+* "Here is a list of 200 contacts. Tell me which are already in the CRM, then add the new ones with the tag expo." Claude checks the whole list in one go (by email, phone, name, business name or website) and adds up to 500 people per step.
 
 ## Creating a key
 

@@ -96,6 +96,22 @@ def people_create(sess):
     return actions.create_person(sess, g.api_actor, body()), 201
 
 
+@bp.route("/people/check", methods=["POST"])
+@endpoint()
+def people_check(sess):
+    """Which of these contacts already exist? Body: {"contacts": [{name, email, phone, company, domain}, ...]}."""
+    return actions.check_contacts(sess, body().get("contacts"))
+
+
+@bp.route("/people/bulk", methods=["POST"])
+@endpoint("write")
+def people_bulk(sess):
+    """Create many people. Body: {"people": [...], "update_existing": false, "tags": [...], "dry_run": false}."""
+    data = body()
+    return actions.create_people_bulk(sess, g.api_actor, data.get("people"), bool(data.get("update_existing")),
+                                      data.get("tags"), data.get("source"), bool(data.get("dry_run")))
+
+
 @bp.route("/people/<int:pid>", methods=["GET"])
 @endpoint()
 def people_get(sess, pid):

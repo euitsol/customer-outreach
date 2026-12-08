@@ -61,6 +61,8 @@ The server must be reachable over HTTPS.
 | `list_people` | read | Filter by text, lifecycle stage, tag, company, campaign; paginated |
 | `get_person` | read | Full profile by id or email: identities, consent, enrollments, open tasks, deals, timeline |
 | `create_person` | write | New person (+ company by name / website); refuses duplicates by email |
+| `check_contacts` | read | A whole list at once (up to 500 rows of name / email / phone / company / domain): per row `exists` (same email or phone, same name at the same company, or a known business), `possible` (same name only), `new` or `invalid`, with the matching person and company, and totals |
+| `create_people` | write | Create up to 500 people in one call. Rows already in the CRM are skipped (or, with `update_existing`, get their empty fields filled; nothing is overwritten); bad rows are reported and the rest still go in. `tags` for all of them, `dry_run` to preview |
 | `update_person` | write | Change fields, primary email / phone, lifecycle, lead status, owner, do-not-contact, tags, custom fields |
 | `merge_people` | write | Fold a duplicate into another person (irreversible) |
 | `list_companies`, `get_company` | read | Accounts with people, deals and recent activity |

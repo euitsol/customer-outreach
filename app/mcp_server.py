@@ -29,6 +29,8 @@ shared email/WhatsApp inbox).
 Working rules:
 - Look before you write: use `search` or `get_person` / `get_company` before creating records, so you
   don't create duplicates. People are unique by email; companies by domain.
+- For a list of contacts use `check_contacts` (which rows already exist) and then `create_people` (create
+  the new ones in one call) instead of one call per person. Tell the user the totals before creating.
 - Prefer updating existing records over creating new ones, and log what you did with `log_activity`
   (kind "note") when you research or summarise something about a person, company or deal.
 - `send_message` and `set_campaign_status` reach real people. Only call them when the user has asked
@@ -155,6 +157,32 @@ async def create_person(ctx: Context, first_name: str | None = None, last_name: 
                                   lifecycle_stage=lifecycle_stage, lead_status=lead_status, source=source or "claude",
                                   tags=tags, custom_fields=custom_fields).items() if v is not None}
     return await run(ctx, "write", actions.create_person, data)
+
+
+@server.tool(annotations=READ)
+async def check_contacts(contacts: list[dict], ctx: Context) -> dict:
+    """Check a whole list against the CRM in one call (up to 500 rows): which contacts already exist and which
+    are new. Each row is an object with any of: name (or first_name / last_name), email, phone, company
+    (business name), domain (or website). Per row you get `status`:
+    exists (same email or phone, same name at the same company, or - for a row that is only a business - the
+    company is known), possible (someone with the same name, shown in `person` / `other_matches`; ask the user),
+    new, or invalid; plus `matched_on`, the matching `person` and `company` (with how many people it has).
+    Totals are at the top. Read-only. Use it before create_people."""
+    return await run(ctx, "read", actions.check_contacts, contacts)
+
+
+@server.tool(annotations=WRITE)
+async def create_people(people: list[dict], ctx: Context, update_existing: bool = False,
+                        tags: list[str] | None = None, source: str | None = None, dry_run: bool = False) -> dict:
+    """Create many people in one call (up to 500 rows). Each row is an object with: first_name, last_name
+    (or name), email, phone, job_title, company, company_website (or domain), lifecycle_stage, lead_status,
+    tags, custom_fields. A row needs at least a name, an email or a phone.
+    Rows already in the CRM (same email or phone, or same name at the same company) are skipped; with
+    update_existing=true their empty fields are filled in instead (nothing is overwritten). Bad rows are
+    reported with a reason and the rest still go in. `tags` are added to every person created or updated.
+    dry_run=true shows what would happen without saving. Returns counts and one result per row with person_id."""
+    return await run(ctx, "write", actions.create_people_bulk, people, update_existing, tags, source or "claude",
+                     dry_run)
 
 
 @server.tool(annotations=WRITE)

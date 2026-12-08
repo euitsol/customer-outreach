@@ -8,6 +8,10 @@
   registered by Twilio Content SID (`HX...`), and a STOP reply opts the person out of WhatsApp.
 
 ### Added
+- **Bulk contact check and bulk create for Claude and the API**: `check_contacts` (MCP) / `POST /api/v1/people/check`
+  takes up to 500 rows of name, email, phone, company or domain and says which already exist, which only share a
+  name and which are new; `create_people` (MCP) / `POST /api/v1/people/bulk` creates up to 500 people in one call,
+  skipping (or, on request, filling in) the ones already there, with a dry run and per-row results.
 - **WhatsApp pictures and files**: attach one file (JPG, PNG, PDF, Word, Excel, PowerPoint, MP4, MP3, OGG; up to
   16 MB) to a WhatsApp reply in the Inbox or on the person page, with the message as its caption; allowed while
   the 24-hour window is open. Pictures, voice notes, videos and documents people send now show in the thread

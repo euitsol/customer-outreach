@@ -46,6 +46,8 @@ Dates: ISO 8601, UTC (`2026-11-03T09:30`, `2026-11-03`). List endpoints take `li
 |---|---|---|---|
 | GET | `/people` | read | `q, lifecycle_stage, tag, company_id, campaign_id, owner_id, limit, offset` |
 | POST | `/people` | write | `first_name, last_name, email, phone, job_title, company, company_website, lifecycle_stage, lead_status, source, owner_id, tags[], custom_fields{}` |
+| POST | `/people/check` | read | `{"contacts": [{name | first_name, last_name, email, phone, company, domain}, ...]}` (up to 500). Per row: `status` `exists` / `possible` / `new` / `invalid`, `matched_on[]`, `person`, `other_matches[]`, `company`; totals at the top. Changes nothing |
+| POST | `/people/bulk` | write | `{"people": [{...POST /people fields, or name / domain}, ...], "update_existing": false, "tags": [], "source": "", "dry_run": false}` (up to 500). Existing people are skipped, or have empty fields filled with `update_existing`; returns `created, updated, skipped, errors` and one result per row |
 | GET | `/people/<id>?timeline=25` | read | Full profile incl. contact points, consents, enrollments, open tasks, deals, timeline |
 | PATCH | `/people/<id>` | write | Any of the POST fields, plus `do_not_contact`, `company_id`, `tags[]` (replace), `add_tags[]`, `remove_tags[]`; returns `{person, changed[]}` |
 | DELETE | `/people/<id>` | write | Deletes the person and their history |
