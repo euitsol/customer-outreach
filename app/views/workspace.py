@@ -8,7 +8,7 @@ from werkzeug.security import generate_password_hash
 
 from app import config, mailboxes as mailbox_svc, settings as app_settings, warmup as warmup_svc
 from app.clock import utcnow
-from app.channels import status as channel_status, whatsapp
+from app.channels import status as channel_status, voice, whatsapp
 from app.crm import apikeys, audit, custom_fields as cf_svc, normalize
 from app.models import (
     ApiKey, AuditLog, Campaign, ChannelAccount, CustomField, Deal, Mailbox, Pipeline, PipelineStage, User,
@@ -151,7 +151,7 @@ def integrations():
                            accounts=sess.query(ChannelAccount).order_by(ChannelAccount.kind, ChannelAccount.id).all(),
                            base=public_base(), config=config, smtp_ok=mailbox_svc.ready(sess),
                            mailbox_count=sess.query(func.count(Mailbox.id)).filter(Mailbox.status == "active").scalar(),
-                           wa_ok=whatsapp.configured(), recent_hooks=recent_hooks, mcp_port=config.MCP_PORT,
+                           wa_ok=whatsapp.configured(), voice_ok=voice.configured(), recent_hooks=recent_hooks, mcp_port=config.MCP_PORT,
                            keys=sess.query(func.count(ApiKey.id)).filter(ApiKey.revoked_at.is_(None)).scalar())
 
 

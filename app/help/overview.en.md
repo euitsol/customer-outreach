@@ -21,6 +21,7 @@ Company ── People ──┬── Emails / phones / WhatsApp numbers   (how 
 |---|---|---|
 | **Dashboard** | Pipeline value, tasks due, unread messages, campaign stats | [Dashboard](/help/dashboard) |
 | **Inbox** | Every reply and WhatsApp chat, one thread per person | [Inbox](/help/inbox) |
+| **Calls** | Phone people from your browser; call log | [Calls](/help/calls) |
 | **Tasks** | Your follow-ups | [Tasks](/help/tasks) |
 | **People / Companies** | Your contacts and accounts | [People](/help/people), [Companies](/help/companies) |
 | **Deals** | The sales pipeline | [Deals](/help/deals) |

@@ -545,6 +545,36 @@ class WebhookEvent(Base):
     __table_args__ = (UniqueConstraint("provider", "external_id", name="uq_webhook_events_provider_external"),)
 
 
+class Call(Base):
+    """A phone call placed from the panel's softphone (Twilio Voice). `person_id` is empty when the number
+    isn't anyone in the CRM; the row is created before the browser dials, so only approved numbers connect."""
+    __tablename__ = "calls"
+    id = Column(Integer, primary_key=True)
+    direction = Column(String(3), nullable=False, default="out")      # out (in: reserved for incoming calls)
+    person_id = Column(Integer, ForeignKey("people.id", ondelete="SET NULL"), index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    to_number = Column(String(50), nullable=False)                    # E.164
+    from_number = Column(String(50))                                  # caller ID shown to the person
+    # initiated | ringing | in-progress | completed | busy | no-answer | failed | canceled
+    status = Column(String(15), nullable=False, default="initiated")
+    external_id = Column(String(64))                                  # Twilio CallSid of the browser leg
+    duration_seconds = Column(Integer)
+    note = Column(Text)
+    error = Column(Text)
+    started_at = Column(DateTime, nullable=False, default=utcnow)
+    answered_at = Column(DateTime)
+    ended_at = Column(DateTime)
+    created_at = _created()
+
+    person = relationship("Person")
+    user = relationship("User")
+
+    __table_args__ = (
+        UniqueConstraint("external_id", name="uq_calls_external_id"),
+        Index("ix_calls_started", "started_at"),
+    )
+
+
 # ====================================================================== outreach (campaigns)
 
 class Campaign(Base):

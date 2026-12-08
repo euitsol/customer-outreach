@@ -8,6 +8,12 @@
   registered by Twilio Content SID (`HX...`), and a STOP reply opts the person out of WhatsApp.
 
 ### Added
+- **Calls**: a softphone in the panel. The new *Calls* page dials any number or a person from the browser
+  (Twilio Voice, your Twilio number as caller ID) with mute, keypad and hang-up, and keeps a call log with
+  result, duration, who called and a note; calls also show on the person's timeline. *Call* buttons on the
+  person page and in inbox threads. Do-not-contact people and numbers are refused. Needs `TWILIO_VOICE_FROM`,
+  `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_TWIML_APP_SID` (`tools/twilio_voice_setup.py` creates
+  the key and the TwiML App); new table `calls` (migration 0006). Outgoing only, not recorded.
 - **Google mailboxes in one step**: the Add mailbox form has a provider choice. *Google (Gmail / Google
   Workspace)* needs only the name, address and App Password (servers `smtp.gmail.com:465` /
   `imap.gmail.com:993` are filled in, spaces in the app password are ignored), with step-by-step App Password

@@ -444,3 +444,26 @@ details.fold[open] > summary { margin-bottom: 8px; }
 .doc-toc-title { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); padding: 0 10px 6px; }
 @media (max-width: 1100px) { .help-layout { grid-template-columns: minmax(0, 1fr); } .doc-toc { display: none; } }
 @media (max-width: 860px) { .help-fab { bottom: 12px; right: 12px; } }
+
+/* ---- calls: the softphone ---- */
+.dialler { position: sticky; top: 16px; }
+.dial-number { width: 100%; font-size: 20px; letter-spacing: .02em; text-align: center; padding: 10px; }
+.dial-who { min-height: 18px; margin-bottom: 6px; text-align: center; }
+.dial-people { border: 1px solid var(--border); border-radius: 8px; margin-top: 6px; max-height: 240px; overflow-y: auto; }
+.dial-people li { padding: 8px 10px; cursor: pointer; border-bottom: 1px solid var(--border); }
+.dial-people li:last-child { border-bottom: 0; }
+.dial-people li:hover, .dial-people li:focus { background: var(--card-2); outline: none; }
+.dial-people li.off { cursor: not-allowed; opacity: .55; }
+.keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+.keypad button { font: inherit; font-size: 19px; font-weight: 600; padding: 9px 0 5px; border: 1px solid var(--border); border-radius: 10px; background: var(--card-2); color: var(--text); cursor: pointer; line-height: 1.1; }
+.keypad button small { display: block; font-size: 9.5px; font-weight: 600; letter-spacing: .1em; color: var(--faint); min-height: 12px; }
+.keypad button:hover { border-color: var(--primary); }
+.keypad button:active { background: var(--primary-soft); }
+.dial-status { text-align: center; font-weight: 600; min-height: 22px; margin-bottom: 10px; font-variant-numeric: tabular-nums; }
+.dial-status.bad { color: var(--bad); } .dial-status.good { color: var(--good); } .dial-status.busy { color: var(--info); }
+.btn-call { background: var(--good); border-color: var(--good); color: var(--on-primary); }
+.btn-call:hover { filter: brightness(1.08); background: var(--good); }
+.dial-actions .btn { justify-content: center; }
+.call-note summary { cursor: pointer; color: var(--muted); }
+.call-note[open] summary { margin-bottom: 4px; }
+@media (max-width: 1000px) { .calls-grid { grid-template-columns: minmax(0, 1fr); } .calls-grid .dialler { order: -1; position: static; } }

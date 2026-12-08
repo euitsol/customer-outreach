@@ -19,6 +19,7 @@ app/
     deals.py           pipelines, create / move / update, board, forecast
     activities.py      notes / calls / meetings, tasks
     conversations.py   inbox threads, inbound email & WhatsApp, outbound send (email / WhatsApp)
+    calls.py           softphone calls: approve + log a call, Twilio progress, call log
     custom_fields.py   definitions + typed coercion of values into `attributes`
     apikeys.py         create / verify / revoke hashed API keys
     actions.py         use cases shared by the REST API and the MCP server (validated, JSON out)
@@ -27,6 +28,7 @@ app/
   channels/            delivery adapters
     __init__.py        channel account lookup / status
     whatsapp.py        Twilio: send text / template, webhook signature / parse
+    voice.py           Twilio Voice: softphone access token (JWT), <Dial> TwiML
   mailer.py            SMTP: build MIME, tracking (pixel, links, unsubscribe), deliver through one mailbox
   mailboxes.py         sending mailboxes: credentials, rotation per campaign, sticky follow-ups, daily limits, panel save/test
   services.py          outreach domain: enroll, scheduling, queue / retry / skip, suppression, unsubscribe
@@ -42,9 +44,9 @@ app/
   manage.py            CLI (status, reset, seed, create-user, create-api-key)
   help/                in-app documentation: <module>.{en,bn}.md pages + loader / endpoint -> page map
   web.py               Flask app, auth guard, CSRF, template filters, blueprints
-  views/               one blueprint per area (people, companies, deals, tasks, inbox, enrollments,
+  views/               one blueprint per area (people, companies, deals, tasks, inbox, calls, enrollments,
                        campaigns, outbox, imports, admin, workspace, help, api, webhooks, tracking, dashboard)
-templates/, static/    server-rendered pages; app.js is progressive enhancement only
+templates/, static/    server-rendered pages; app.js is progressive enhancement only (calls.js + vendor/ Twilio Voice SDK: the softphone)
 tests/                 pytest suite (SQLite by default, Postgres via TEST_DATABASE_URL)
 ```
 
@@ -83,6 +85,14 @@ sent / delivered / read / failed on the outbound message.
 **One-to-one send** (`conversations.send`): consent / do-not-contact / suppression checks → email
 (threaded to last inbound Message-ID) or WhatsApp (24h window or template) → recorded as a
 conversation message (failed attempts are recorded too) → audit.
+
+**Voice call** (`views/calls` → `crm/calls`): `POST /calls/start` normalises the number, applies do-not-contact
+/ phone opt-out / block list, writes a `calls` row (`initiated`) and audits it → the browser (`static/calls.js`,
+Twilio Voice SDK, token from `/calls/token`) connects with that row's id → Twilio posts to
+`/webhooks/twilio/voice`; `calls.connect` hands out a `<Dial>` only for a waiting row with the same number →
+`/webhooks/twilio/voice/status` → `calls.record_status` (ringing / answered / final result and duration; a
+finished call never goes back). The browser also reports the end (`/calls/<id>/end`) so a row closes even when
+Twilio's update is lost.
 
 **Import**: parse → map → analyse (dry run) → apply: `people.upsert` (match by any known email) →
 company by website domain / name → enroll (campaign mode) → per-stage overrides → recompute schedule.
@@ -124,5 +134,6 @@ TEST_DATABASE_URL=postgresql+psycopg2://u:p@host/empty .venv/bin/python -m pytes
 ```
 `tests/test_app.py` (campaign end-to-end with mocked SMTP), `test_crm.py` (CRM UI flows, WhatsApp
 webhooks, REST API, users, custom fields, CRM import), `test_mcp.py` (tools, permissions, HTTP auth),
+`test_calls.py` (softphone token, call approval, voice webhooks, call log),
 `test_migrations.py` (old schemas upgrade; migrated == fresh), `test_manage.py` (CLI),
 `test_help.py` (every module documented in English and Bengali, Help links on every page).

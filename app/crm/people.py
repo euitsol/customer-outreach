@@ -6,8 +6,8 @@ from sqlalchemy import func, or_
 from app.clock import utcnow
 from app.crm import audit, companies, normalize
 from app.models import (
-    Activity, Consent, ContactPoint, Conversation, ConversationMessage, Deal, Enrollment, Event, Person, Tag,
-    Task, deal_people,
+    Activity, Call, Consent, ContactPoint, Conversation, ConversationMessage, Deal, Enrollment, Event, Person,
+    Tag, Task, deal_people,
 )
 
 FIELDS = ["first_name", "last_name", "job_title", "email", "phone", "lifecycle_stage", "lead_status", "source",
@@ -362,6 +362,10 @@ def timeline(session, person, limit=100):
         items.append({"when": t.completed_at or t.created_at, "kind": "task",
                       "title": ("Task done: " if t.status == "done" else "Task: ") + t.title, "body": t.notes,
                       "task": t})
+    from app.crm.calls import outcome_label
+    for c in session.query(Call).filter(Call.person_id == person.id).order_by(Call.id.desc()).limit(limit):
+        items.append({"when": c.started_at, "kind": "call", "title": f"Call to {c.to_number}: {outcome_label(c)}",
+                      "body": c.note, "user": c.user.label if c.user else None, "status": c.status, "call": c})
     items = [i for i in items if i["when"]]
     items.sort(key=lambda i: i["when"], reverse=True)
     return items[:limit]
@@ -416,7 +420,7 @@ def merge(session, keep, other, actor=None):
                                                                           synchronize_session=False)
     session.expire(keep, ["enrollments"])
     session.expire(other, ["enrollments"])
-    for model in (Activity, Task, Conversation):
+    for model in (Activity, Task, Conversation, Call):
         session.query(model).filter(model.person_id == other.id).update({model.person_id: keep.id},
                                                                         synchronize_session=False)
     session.query(Deal).filter(Deal.person_id == other.id).update({Deal.person_id: keep.id},

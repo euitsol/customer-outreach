@@ -17,6 +17,7 @@ erDiagram
     people ||--o{ consents : "per channel"
     people ||--o{ enrollments : "in campaigns"
     people ||--o{ conversations : "talks in"
+    people |o--o{ calls : "phoned"
     people }o--o{ deals : "deal_people (role)"
     pipelines ||--o{ pipeline_stages : has
     pipeline_stages ||--o{ deals : "current stage"
@@ -61,6 +62,7 @@ erDiagram
 | `channel_accounts` | The SMTP mailbox, WhatsApp Business numbers, ... (secrets stay in env; this is identity + config + health). |
 | `conversations` | One thread per person per channel (the shared inbox): status, assignee, unread count, `last_inbound_at` (WhatsApp 24-hour window). |
 | `conversation_messages` | Every message in/out. Unique `(channel, external_id)` makes webhook retries and IMAP re-reads idempotent. Campaign emails are not copied: the row links to `messages` via `sequence_message_id`. 64-bit id. |
+| `calls` | One row per phone call placed from the Calls page (v0006): `to_number` / `from_number` (E.164), `person_id` (SET NULL; empty for a number not in the CRM), `user_id`, `status` initiated / ringing / in-progress / completed / busy / no-answer / failed / canceled, `external_id` (Twilio CallSid of the browser leg, unique), `duration_seconds`, `note`, `error`, `started_at` / `answered_at` / `ended_at`. Written before the browser dials, so Twilio is only told to ring approved numbers. |
 | `webhook_events` | Raw provider callbacks with unique `(provider, external_id)` - deduplication, replay and debugging. |
 
 ### Outreach

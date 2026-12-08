@@ -46,6 +46,14 @@ TWILIO_MESSAGING_SERVICE_SID = os.environ.get("TWILIO_MESSAGING_SERVICE_SID", ""
 TWILIO_LOOKUP_DAILY_LIMIT = int(os.environ.get("TWILIO_LOOKUP_DAILY_LIMIT", 50))  # Lookup v2 number checks per day (0 = off); editable in Settings
 TWILIO_LOOKUP_PAID = os.environ.get("TWILIO_LOOKUP_PAID", "0").lower() in ("1", "true", "yes")  # add line type intelligence (~$0.008 per lookup)
 
+# --- Voice calls from the panel (Twilio Voice, browser softphone). Leave empty to keep the Calls page off.
+# `python tools/twilio_voice_setup.py` creates the API key and the TwiML App and prints these lines.
+# Caller ID: a voice-capable Twilio number (+1...). Empty: the WhatsApp sender's number is used.
+TWILIO_VOICE_FROM = os.environ.get("TWILIO_VOICE_FROM", "") or TWILIO_WHATSAPP_FROM.replace("whatsapp:", "")
+TWILIO_API_KEY_SID = os.environ.get("TWILIO_API_KEY_SID", "")               # SK...
+TWILIO_API_KEY_SECRET = os.environ.get("TWILIO_API_KEY_SECRET", "")
+TWILIO_TWIML_APP_SID = os.environ.get("TWILIO_TWIML_APP_SID", "")           # AP...
+
 # --- MCP server (Claude). The HTTP transport requires an API key created in Settings > API keys.
 MCP_HOST = os.environ.get("MCP_HOST", "0.0.0.0")
 MCP_PORT = int(os.environ.get("MCP_PORT", 8092))

@@ -36,6 +36,8 @@ advisory lock, so exactly one container migrates) and default rows.
 | `TWILIO_LOOKUP_PAID` | no | Starting value for the paid line-type check (about $0.008 per number; blocks landlines / toll-free as `no-whatsapp`). Also a Settings checkbox. Neither check tells whether a number is on WhatsApp |
 | `TWILIO_COOLDOWN_DAYS` | no | Days a person waits between messages from two different WhatsApp campaigns (default 7, 0 = off). Follow-up stages of the same campaign are not delayed |
 | `TWILIO_MESSAGING_SERVICE_SID` | no | Send through a Messaging Service (`MG...`) instead of the single sender |
+| `TWILIO_VOICE_FROM` | no | Caller ID for the Calls page: a voice-capable Twilio number, `+18175550123`. Defaults to the number in `TWILIO_WHATSAPP_FROM` |
+| `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_TWIML_APP_SID` | for calls | API key that signs the softphone's access tokens and the TwiML App Twilio asks for call instructions. Created and printed by `python tools/twilio_voice_setup.py` |
 | `MCP_HOST`, `MCP_PORT` | no | MCP bind address (`0.0.0.0:8092` inside the container) |
 | `MCP_ALLOWED_HOSTS` | no | Comma separated Host values for DNS-rebinding protection |
 
@@ -132,6 +134,31 @@ plan, due warm-up emails). It obeys **Pause all sending**; log lines are `warm-u
 WhatsApp campaigns are sent by a second loop inside the `worker` container (same send window and pause switch
 as email; its own daily cap `TWILIO_DAILY_LIMIT`; status line `wa_worker_status` in settings; log lines are the
 same `sent [campaign / stage] +353...` format). *Integrations > Recent webhook deliveries* shows failures.
+
+## Voice calls
+
+The Calls page is a softphone: the browser talks to Twilio over WebRTC (Twilio Voice JavaScript SDK, vendored
+in `static/vendor/`), and Twilio rings the number with your Twilio number as caller ID. It reuses
+`TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN`.
+
+1. Have a Twilio number that can make **voice** calls (Phone Numbers > Manage > Active numbers, Voice ticked).
+   The WhatsApp sandbox number will not do. If it is the number in `TWILIO_WHATSAPP_FROM`, leave
+   `TWILIO_VOICE_FROM` empty (that number is used); otherwise put it in `.env` as `TWILIO_VOICE_FROM`.
+2. Run `docker compose exec web python tools/twilio_voice_setup.py`. It creates a TwiML App whose Voice URL
+   is `https://<TRACK_BASE_URL host>/webhooks/twilio/voice` and an API key, and prints
+   `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_TWIML_APP_SID` for `.env` (the secret is shown once).
+   Running it again re-points the existing TwiML App and keeps a key that is already in `.env`.
+3. Redeploy. *Workspace > Integrations* shows **Voice calls: Connected**.
+4. In Twilio, Voice > Settings > Geo permissions: tick the countries to call. A trial account can only call
+   verified numbers.
+5. Serve the panel over **https** (browsers refuse the microphone otherwise) and let WebRTC out: UDP
+   10000-60000 to Twilio's media ranges, or TCP/TLS 443 as the fallback.
+
+How a call runs: `POST /calls/start` checks the number and the do-not-contact rules and writes a `calls` row;
+the browser then connects with that row's id; Twilio posts to `/webhooks/twilio/voice` and gets a `<Dial>`
+only for a row that is waiting and whose number matches; progress and the final result arrive at
+`/webhooks/twilio/voice/status`. Both webhooks are verified with `X-Twilio-Signature`. Calls are not recorded.
+Each call is billed by Twilio as a browser leg plus a phone leg.
 
 ## Monitoring & troubleshooting
 

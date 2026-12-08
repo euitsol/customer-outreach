@@ -6,6 +6,7 @@
 
 * **Email (SMTP + IMAP)**: Connected বা Not configured এবং কয়টি মেইলবক্স সক্রিয় তা দেখায়। মেইলবক্স যোগ ও পরীক্ষা করুন [Mailboxes](/help/mailboxes)-এ।
 * **WhatsApp (Twilio)**: Connected বা Not connected দেখায়। কার্ডে **How to connect**, Twilio-তে বসানোর webhook URL এবং টেস্ট পাঠানোর সুবিধা আছে। একজন admin `.env`-এ `TWILIO_*` মানগুলো বসান।
+* **Voice calls (Twilio)**: [Calls](/help/calls) পেজের জন্য Connected বা Not connected দেখায়, সঙ্গে caller ID, Voice URL এবং **How to connect**। একজন admin `TWILIO_VOICE_FROM` বসান এবং কার্ডে লেখা সেটআপ স্ক্রিপ্টটি চালান।
 * **Claude (MCP server)**: কতগুলো API key সক্রিয় এবং কীভাবে সংযুক্ত হবেন। দেখুন [API keys & Claude](/help/api-keys)।
 * **REST API**: base ঠিকানা এবং key পেজের লিংক।
 

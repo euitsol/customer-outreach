@@ -2,7 +2,7 @@
 {% from "_macros.html" import icon, pill, csrf_field %}
 {% block title %}Integrations{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>Workspace</h1><div class="sub">Channels this CRM sends and receives on. Email mailboxes are managed on the Mailboxes tab; Twilio (WhatsApp) and Claude secrets live in the server's <code>.env</code>.</div></div></div>
+<div class="page-head"><div><h1>Workspace</h1><div class="sub">Channels this CRM sends and receives on. Email mailboxes are managed on the Mailboxes tab; Twilio (WhatsApp, voice calls) and Claude secrets live in the server's <code>.env</code>.</div></div></div>
 {% include "workspace/_tabs.html" %}
 <div class="grid g2" style="align-items:start">
   <div class="card card-pad">
@@ -36,6 +36,26 @@
       <input type="text" name="template" placeholder="Content SID (blank = plain text)" style="max-width:260px">
       <button class="btn btn-sm">Send test</button></form>
     {% endif %}
+  </div>
+
+  <div class="card card-pad">
+    <div class="section-title"><h2>{{ icon('phone') }} Voice calls (Twilio)</h2>{{ pill('active' if voice_ok else 'paused', 'Connected' if voice_ok else 'Not connected') }}</div>
+    <dl class="kv">
+      <dt>Caller ID</dt><dd>{{ config.TWILIO_VOICE_FROM or 'missing' }}</dd>
+      <dt>API key</dt><dd>{{ (config.TWILIO_API_KEY_SID[:6] ~ '...') if config.TWILIO_API_KEY_SID else 'missing' }}{{ '' if config.TWILIO_API_KEY_SECRET or not config.TWILIO_API_KEY_SID else ' (secret missing)' }}</dd>
+      <dt>TwiML App</dt><dd>{{ (config.TWILIO_TWIML_APP_SID[:6] ~ '...') if config.TWILIO_TWIML_APP_SID else 'missing' }}</dd>
+      <dt>Voice URL</dt><dd><code>{{ config.TRACK_BASE_URL }}/webhooks/twilio/voice</code> <button class="btn btn-ghost btn-sm" data-copy="{{ config.TRACK_BASE_URL }}/webhooks/twilio/voice">copy</button></dd>
+    </dl>
+    <p class="small muted mt1">Lets everyone phone people from the <a href="{{ url_for('calls.index') }}">Calls</a> page, through the computer's microphone. It uses the same Twilio account as WhatsApp.</p>
+    <details class="fold mt1"><summary>How to connect</summary>
+      <ol class="small" style="padding-left:18px">
+        <li>You need a Twilio phone number that can make <b>voice</b> calls (Phone Numbers &gt; Manage &gt; Active numbers; the Voice column must be ticked). If that is the number in <code>TWILIO_WHATSAPP_FROM</code> there is nothing to add; otherwise put it in <code>.env</code> as <code>TWILIO_VOICE_FROM</code>, for example <code>+18175550123</code>.</li>
+        <li>On the server run <code>docker compose exec web python tools/twilio_voice_setup.py</code>. It creates an API key and a TwiML App in your Twilio account, pointed at the Voice URL above, and prints three lines for <code>.env</code>. Paste them in and redeploy.</li>
+        <li>In Twilio, under Voice &gt; Settings &gt; Geo permissions, tick the countries you will call. Calls to other countries are refused.</li>
+        <li>A Twilio trial account can only call numbers you have verified. Upgrade the account to call anyone.</li>
+        <li>The panel must be opened over <b>https</b>: browsers only allow the microphone on secure pages.</li>
+      </ol>
+    </details>
   </div>
 
   <div class="card card-pad">

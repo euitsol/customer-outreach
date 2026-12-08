@@ -1,9 +1,9 @@
 """Inbound provider webhooks (public; authenticated by signature)."""
-from flask import Blueprint, abort, request
+from flask import Blueprint, Response, abort, request
 
 from app import config
-from app.channels import whatsapp
-from app.crm import conversations
+from app.channels import voice, whatsapp
+from app.crm import calls, conversations
 from app.views.common import db
 
 bp = Blueprint("webhooks", __name__)
@@ -33,3 +33,37 @@ def whatsapp_receive():
 def whatsapp_status():
     """Delivery updates for messages we sent (URL is passed with every send)."""
     return _handle("status")
+
+
+def _voice_form():
+    form = request.form.to_dict()
+    if not voice.verify_signature(config.TRACK_BASE_URL + request.path, form, request.headers.get("X-Twilio-Signature")):
+        print("twilio voice webhook: bad or missing signature (check TWILIO_AUTH_TOKEN and TRACK_BASE_URL)", flush=True)
+        abort(403)
+    return form
+
+
+def _twiml(xml):
+    return Response(xml, mimetype="text/xml")
+
+
+@bp.route(voice.VOICE_PATH, methods=["POST"])
+def voice_connect():
+    """The softphone connected (this is the TwiML App's Voice URL): ring the number that was approved."""
+    form = _voice_form()
+    sess = db()
+    call = calls.connect(sess, form.get("CallId"), form.get("CallSid"), form.get("To"))
+    if call is None:
+        return _twiml(voice.reject_twiml("This call was not started from the panel."))
+    sess.commit()
+    return _twiml(voice.dial_twiml(call.to_number))
+
+
+@bp.route(voice.STATUS_PATH, methods=["POST"])
+def voice_status():
+    """Progress of the person's phone (ringing, answered, ended) and the final result of the dial."""
+    form = _voice_form()
+    sess = db()
+    calls.record_status(sess, form)
+    sess.commit()
+    return _twiml(voice.EMPTY_TWIML)

@@ -39,6 +39,7 @@
       {{ avatar(person.display_name) }}
       <div class="grow"><a class="primary" href="{{ url_for('people.detail', person_id=person.id) }}"><b>{{ person.display_name }}</b></a>
         <div class="small muted">{{ person.email if current.channel == 'email' else person.phone }}{% if person.company %} · {{ person.company.name }}{% endif %}{% if current.subject %} · {{ current.subject|truncate(60) }}{% endif %}</div></div>
+      {% if person.phone and not person.do_not_contact %}<a class="btn btn-sm" href="{{ url_for('calls.index', person_id=person.id) }}" title="Call {{ person.phone }} from your browser">{{ icon('phone') }} Call</a>{% endif %}
       {{ pill(current.status) }}
       <form method="post" action="{{ url_for('inbox.set_status', conversation_id=current.id, back=status) }}" class="row">{{ csrf_field() }}
         {% if users %}<select name="assignee_id" class="input-sm" style="width:auto" onchange="this.form.submit()"><option value="">Unassigned</option>{% for u in users %}<option value="{{ u.id }}" {{ 'selected' if current.assignee_id == u.id }}>{{ u.label }}</option>{% endfor %}</select>{% endif %}

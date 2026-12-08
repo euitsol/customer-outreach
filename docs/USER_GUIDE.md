@@ -203,6 +203,18 @@ After that WhatsApp requires an **approved template** (created and approved in T
 with channel WhatsApp using its Content SID, `HX...`). The composer tells you which applies. Values for
 the template's placeholders get **one input box each** (with a hint and a live preview of the message); the thread then shows the real text that was sent, with the template name and SID underneath.
 
+### Phone calls
+
+**Calls** in the menu is a phone inside the CRM. Type a number with its country code, or type a name and pick
+the person, then press **Call**; you talk through your computer's microphone (allow it when the browser asks;
+a headset works best). **Mute**, the keypad (for phone menus) and **Hang up** are under the number. After the
+call, write a short note. You can also press **Call** on a person's page or at the top of an inbox thread.
+
+The call log lists every call with its result (Answered with the duration, No answer, Busy, Cancelled, Failed),
+when, who placed it and the note; calls to people in the CRM also appear on their timeline. People marked
+do-not-contact and numbers on the do-not-contact list cannot be called. Calls are not recorded. Keep the page
+open while you talk: leaving it ends the call.
+
 ## 7. Deals and the pipeline
 
 ![Deals board](images/04-deals.png)

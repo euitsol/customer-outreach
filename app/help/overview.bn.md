@@ -21,6 +21,7 @@ Company ── People ──┬── ইমেইল / ফোন / WhatsApp ন
 |---|---|---|
 | **Dashboard** | পাইপলাইনের মূল্য, আজকের টাস্ক, অপঠিত মেসেজ, ক্যাম্পেইনের পরিসংখ্যান | [ড্যাশবোর্ড](/help/dashboard) |
 | **Inbox** | সব রিপ্লাই ও WhatsApp চ্যাট, প্রতি ব্যক্তির জন্য একটি থ্রেড | [ইনবক্স](/help/inbox) |
+| **Calls** | ব্রাউজার থেকে ফোন করুন; কলের তালিকা | [কল](/help/calls) |
 | **Tasks** | আপনার ফলো-আপ | [টাস্ক](/help/tasks) |
 | **People / Companies** | কন্টাক্ট ও প্রতিষ্ঠান | [People](/help/people), [Companies](/help/companies) |
 | **Deals** | বিক্রির পাইপলাইন | [Deals](/help/deals) |

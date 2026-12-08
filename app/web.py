@@ -204,6 +204,7 @@ def inject():
 def register():
     from app.views.admin import bp as admin_bp
     from app.views.api import bp as api_bp
+    from app.views.calls import bp as calls_bp
     from app.views.campaigns import bp as campaigns_bp
     from app.views.companies import bp as companies_bp
     from app.views.dashboard import bp as dashboard_bp
@@ -218,7 +219,7 @@ def register():
     from app.views.tracking import bp as tracking_bp
     from app.views.webhooks import bp as webhooks_bp
     from app.views.workspace import bp as workspace_bp
-    for b in (admin_bp, api_bp, campaigns_bp, companies_bp, dashboard_bp, deals_bp, enrollments_bp, help_bp,
+    for b in (admin_bp, api_bp, calls_bp, campaigns_bp, companies_bp, dashboard_bp, deals_bp, enrollments_bp, help_bp,
               imports_bp, inbox_bp, outbox_bp, people_bp, tasks_bp, tracking_bp, webhooks_bp, workspace_bp):
         app.register_blueprint(b)
 

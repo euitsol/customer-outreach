@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, pager, csrf_field %}
+{% block title %}Calls{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Calls</h1><div class="sub">Phone anyone from your browser. Every call is logged here and on the person's timeline.</div></div>
+  <div class="page-actions">
+    {% if current_user() %}<a class="btn {{ 'btn-primary' if mine }}" href="{{ url_for('calls.index', mine=1, q=request.args.get('q')) }}">Mine</a>
+    <a class="btn {{ 'btn-primary' if not mine }}" href="{{ url_for('calls.index', q=request.args.get('q')) }}">Everyone's</a>{% endif %}
+  </div>
+</div>
+<div class="grid g-side calls-grid" style="align-items:start">
+  <div class="card">
+    <form method="get" style="padding:10px 12px;border-bottom:1px solid var(--border)">{% if mine %}<input type="hidden" name="mine" value="1">{% endif %}
+      <input type="search" name="q" value="{{ request.args.get('q', '') }}" placeholder="Search the call log by name, email or number"></form>
+    {% if page.items %}
+    <table class="tbl">
+      <thead><tr><th>Who</th><th>Result</th><th>When</th><th>Note</th><th></th></tr></thead>
+      <tbody>
+      {% for c in page.items %}
+        <tr>
+          <td>{% if c.person %}<a class="primary" href="{{ url_for('people.detail', person_id=c.person.id) }}">{{ c.person.display_name }}</a>{% else %}<span class="primary">Unknown number</span>{% endif %}
+            <div class="sub">{{ c.to_number }}</div></td>
+          <td class="nowrap"><span class="pill nodot {{ 'good' if c.status == 'completed' else ('info' if c.status not in final else ('bad' if c.status == 'failed' else 'warn')) }}">{{ outcome(c) }}</span>
+            {% if c.error %}<div class="sub" style="color:var(--bad)">{{ c.error|truncate(90) }}</div>{% endif %}</td>
+          <td class="nowrap small">{{ c.started_at|dt }}{% if c.user %}<div class="muted">by {{ c.user.label }}</div>{% endif %}</td>
+          <td class="small">
+            <details class="call-note"><summary>{{ c.note|truncate(70) if c.note else 'Add a note' }}</summary>
+              <form method="post" action="{{ url_for('calls.note', call_id=c.id) }}" class="stack mt1">{{ csrf_field() }}
+                <textarea name="note" rows="3">{{ c.note or '' }}</textarea>
+                <button class="btn btn-sm">Save note</button></form></details></td>
+          <td><a class="btn btn-sm" href="{{ url_for('calls.index', person_id=c.person_id, number=c.to_number) }}" title="Call {{ c.to_number }} again">{{ icon('phone') }}</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {{ pager(page, request.args, url_for('calls.index')) }}
+    {% else %}<div class="empty"><h3>No calls yet</h3><p>Type a number on the right, or open a person and press Call.</p></div>{% endif %}
+  </div>
+
+  <div class="card card-pad dialler" id="dialler" data-token-url="{{ url_for('calls.token') }}" data-start-url="{{ url_for('calls.start') }}"
+       data-people-url="{{ url_for('calls.people') }}" data-person-id="{{ person.id if person else '' }}" data-ready="{{ '1' if ready else '' }}">
+    <div class="section-title"><h2>{{ icon('phone') }} Dial</h2>{% if ready %}<span class="small muted">from {{ caller_id }}</span>{% endif %}</div>
+    {% if not ready %}
+      <div class="banner">Calling is not set up yet. Missing in <code>.env</code>: {% for m in missing %}<code>{{ m }}</code>{{ ', ' if not loop.last }}{% endfor %}.
+        See <a href="{{ url_for('workspace.integrations') }}">Integrations</a> for the steps.</div>
+    {% else %}
+    <div class="dial-who small" data-el="who">{% if person %}Calling <b>{{ person.display_name }}</b>{% if person.do_not_contact %} <span class="pill bad">Do not contact</span>{% endif %}{% endif %}</div>
+    <input type="tel" class="dial-number" data-el="number" value="{{ number }}" placeholder="Number or a person's name" autocomplete="off" aria-label="Phone number or name">
+    <ul class="dial-people list-plain" data-el="people" hidden></ul>
+    <div class="keypad" data-el="keypad">
+      {% for k, sub in [('1',''),('2','ABC'),('3','DEF'),('4','GHI'),('5','JKL'),('6','MNO'),('7','PQRS'),('8','TUV'),('9','WXYZ'),('*',''),('0','+'),('#','')] %}<button type="button" data-key="{{ k }}">{{ k }}<small>{{ sub }}</small></button>{% endfor %}
+    </div>
+    <div class="dial-status" data-el="status" role="status" aria-live="polite">Ready</div>
+    <div class="row dial-actions">
+      <button type="button" class="btn btn-call grow" data-el="call">{{ icon('phone') }} Call</button>
+      <button type="button" class="btn" data-el="mute" hidden>Mute</button>
+      <button type="button" class="btn btn-solid-danger grow" data-el="hangup" hidden>Hang up</button>
+    </div>
+    <form method="post" class="stack mt2" data-el="note" hidden>{{ csrf_field() }}
+      <label class="field"><span class="lbl">Note about this call</span><textarea name="note" rows="3" placeholder="What was said, what happens next"></textarea></label>
+      <div class="row"><button class="btn btn-primary btn-sm">Save note</button><a class="btn btn-sm" href="{{ url_for('calls.index') }}">Skip</a></div>
+    </form>
+    <p class="small muted mt2">Uses this computer's microphone and speakers; a headset works best. Your browser asks for microphone access on the first call. Type a number with its country code (for example +1 817 555 0123), or type a name to find a person.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}{% if ready %}
+<script src="{{ url_for('static', filename='vendor/twilio-voice-2.19.0.min.js') }}"></script>
+<script src="{{ url_for('static', filename='calls.js') }}?v=1"></script>
+{% endif %}{% endblock %}

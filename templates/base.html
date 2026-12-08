@@ -8,7 +8,7 @@
 <meta name="csrf" content="{{ csrf_token() }}">
 <meta name="robots" content="noindex,nofollow">
 <title>{% block title %}Outreach{% endblock %} · Outreach CRM</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}?v=6">
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}?v=7">
 <script>try{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
@@ -22,6 +22,7 @@
       <a href="{{ url_for('dashboard.index') }}" class="{{ 'active' if ep == 'dashboard.index' }}">{{ icon('home') }} Dashboard</a>
       <a href="{{ url_for('inbox.index') }}" class="{{ 'active' if ep.startswith('inbox.') }}">{{ icon('chat') }} Inbox
         {% if nav.unread %}<span class="count">{{ nav.unread }}</span>{% endif %}</a>
+      <a href="{{ url_for('calls.index') }}" class="{{ 'active' if ep.startswith('calls.') }}">{{ icon('phone') }} Calls</a>
       <a href="{{ url_for('tasks.index') }}" class="{{ 'active' if ep.startswith('tasks.') }}">{{ icon('check') }} Tasks
         {% if nav.tasks_due %}<span class="count">{{ nav.tasks_due }}</span>{% endif %}</a>
       <div class="nav-label">CRM</div>

@@ -84,6 +84,13 @@ def is_phone_suppressed(session, number):
     return session.query(Suppression).filter_by(kind="phone", value=normalize.phone(number)).first() is not None
 
 
+def is_phone_blocked_for_calls(session, number):
+    """A number on the do-not-contact list may not be called. Entries the WhatsApp checks add on their own
+    (number not on WhatsApp, e.g. a landline) only block WhatsApp: such a number can still be phoned."""
+    row = session.query(Suppression).filter_by(kind="phone", value=normalize.phone(number)).first()
+    return row is not None and not (row.reason or "").startswith(("WhatsApp", "Twilio"))
+
+
 WA_STATUS_TAGS = {"verified": "whatsapp-verified", "pending": "whatsapp-pending",
                   "invalid": "whatsapp-invalid", "none": "no-whatsapp"}
 
