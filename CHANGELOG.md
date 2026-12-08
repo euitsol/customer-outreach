@@ -8,6 +8,10 @@
   registered by Twilio Content SID (`HX...`), and a STOP reply opts the person out of WhatsApp.
 
 ### Added
+- **Reports**: a new *Reports* page counts campaign emails sent, opened, clicked, replied, bounced, unsubscribed
+  and failed for any date range, with totals at the top and tables per mailbox, per campaign and per day (counts
+  and rates). Filter by mailbox, campaign and dates (mailbox alone = across all campaigns); list the individual
+  emails by status; each table downloads as CSV. Logic in `app/reports.py`.
 - **Bulk contact check and bulk create for Claude and the API**: `check_contacts` (MCP) / `POST /api/v1/people/check`
   takes up to 500 rows of name, email, phone, company or domain and says which already exist, which only share a
   name and which are new; `create_people` (MCP) / `POST /api/v1/people/bulk` creates up to 500 people in one call,

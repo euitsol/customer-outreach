@@ -47,7 +47,7 @@ The left menu follows the same idea:
 | **Tasks** | Your follow-ups (due today, overdue, all, done) |
 | **People / Companies** | Your contacts and accounts |
 | **Deals** | Sales pipeline as a board or a list |
-| **Campaigns / Enrollments / Outbox / Email activity** | Automatic email sequences and what they are doing |
+| **Campaigns / Enrollments / Outbox / Email activity / Reports** | Automatic email sequences and what they are doing |
 | **Import** | Bring in CSV / Excel lists |
 | **Templates / Tags / Do not contact** | Reusable texts, labels, the global block list |
 | **Workspace** | Sending settings, integrations, custom fields, pipelines, users, API keys, audit log |
@@ -176,6 +176,10 @@ paused, do-not-contact, or the address being on the do-not-contact list.
 - **Outbox**: scheduled, queued and failed messages across campaigns (email and WhatsApp; filter by channel).
 - **Activity**: every email and WhatsApp message sent from anywhere (campaigns and one-to-one from the Inbox, person pages, API); every sent / delivered / opened (read) / clicked / replied / bounced / unsubscribed event, filterable
   and exportable.
+- **Reports**: totals for a date range (emails sent, opened, clicked, replied, bounced, unsubscribed, failed)
+  with a table per mailbox, per campaign and per day, each with rates and a CSV download. Filter by mailbox,
+  campaign and dates; leave the campaign empty to see a mailbox across all campaigns. The *Emails* list at the
+  bottom shows the individual emails and can be narrowed to one status (for example every bounce of a mailbox).
 
 ### WhatsApp campaigns
 

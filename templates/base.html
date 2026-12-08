@@ -8,7 +8,7 @@
 <meta name="csrf" content="{{ csrf_token() }}">
 <meta name="robots" content="noindex,nofollow">
 <title>{% block title %}Outreach{% endblock %} · Outreach CRM</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}?v=9">
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}?v=10">
 <script>try{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
@@ -35,6 +35,7 @@
       <a href="{{ url_for('outbox.index') }}" class="{{ 'active' if ep in ('outbox.index','outbox.action') }}">{{ icon('inbox') }} Outbox
         {% if nav.failed %}<span class="count bad" title="Failed emails">{{ nav.failed }}</span>{% elif nav.queued %}<span class="count">{{ nav.queued }}</span>{% endif %}</a>
       <a href="{{ url_for('outbox.activity') }}" class="{{ 'active' if ep.startswith('outbox.activity') }}">{{ icon('activity') }} Activity</a>
+      <a href="{{ url_for('reports.index') }}" class="{{ 'active' if ep.startswith('reports.') }}">{{ icon('chart') }} Reports</a>
       <a href="{{ url_for('imports.upload') }}" class="{{ 'active' if ep.startswith('imports.') }}">{{ icon('upload') }} Import</a>
       <div class="nav-label">Library</div>
       <a href="{{ url_for('admin.templates') }}" class="{{ 'active' if ep.startswith('admin.templ') }}">{{ icon('file') }} Templates</a>

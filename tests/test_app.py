@@ -68,7 +68,7 @@ CSV = (
 
 
 def test_pages_render_empty(client):
-    for url in ["/", "/campaigns", "/enrollments", "/outbox", "/activity", "/import", "/settings", "/tags",
+    for url in ["/", "/campaigns", "/enrollments", "/outbox", "/activity", "/reports", "/import", "/settings", "/tags",
                 "/suppression", "/templates", "/campaigns/new", "/enrollments/new", "/healthz", "/people",
                 "/people/new", "/companies", "/companies/new", "/deals", "/deals?view=list", "/deals/new", "/tasks",
                 "/tasks?view=done", "/inbox", "/settings/users", "/settings/api-keys", "/settings/integrations",

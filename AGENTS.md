@@ -31,6 +31,7 @@ outside tests (any SQLite URL works for experiments).
 | Companies / deals / tasks & notes / inbox & sending / custom fields | `app/crm/{companies,deals,activities,conversations,custom_fields}.py` |
 | Shared use cases for REST + MCP | `app/crm/actions.py` (raise `ValueError` / `actions.NotFound` / `PermissionError`) |
 | Campaign logic (enroll, schedule, queue, unsubscribe, suppression) | `app/services.py` |
+| Email report (per mailbox / campaign / day) | `app/reports.py`, page `app/views/reports.py` |
 | Sending one campaign email | `app/sender.py`, `app/mailer.py`, loop in `app/worker.py` |
 | IMAP replies / bounces | `app/reply_checker.py` |
 | Voice calls (softphone): token + TwiML / approve, log, progress / page / browser | `app/channels/voice.py` / `app/crm/calls.py` / `app/views/calls.py` / `static/calls.js` |

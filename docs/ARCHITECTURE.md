@@ -36,6 +36,7 @@ app/
   sender.py            render + send one campaign stage, bounce handling, link into the inbox
   merge.py             {{merge_fields}} context (person, company, custom fields, campaign variables)
   queries.py           list filters and statistics for campaign pages
+  reports.py           email report: counts per mailbox / campaign / day (page in views/reports.py)
   importer.py          CSV/XLSX parsing, column mapping, campaign or CRM-only import, export
   warmup.py            mailbox warm-up: ramp brake, daily plan, warm-up sender, seed replies, message library
   warmup_content.py    built-in warm-up sentences (used while the message library is empty)

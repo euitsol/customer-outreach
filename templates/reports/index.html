@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, pill, pager, stat %}
+{% block title %}Reports{% endblock %}
+{% macro share(row, key) -%}
+<td class="num">{{ row[key] }}{% if row[key ~ '_rate'] is not none %} <span class="sub">{{ row[key ~ '_rate'] }}%</span>{% endif %}</td>
+{%- endmacro %}
+{% macro numbers(row) -%}
+<td class="num"><b>{{ row.sent }}</b></td>{{ share(row, 'opened') }}{{ share(row, 'clicked') }}{{ share(row, 'replied') }}{{ share(row, 'bounced') }}{{ share(row, 'unsubscribed') }}<td class="num">{{ row.failed }}</td>
+{%- endmacro %}
+{% macro heads(first) -%}
+<thead><tr><th>{{ first }}</th><th class="num">Sent</th><th class="num">Opened</th><th class="num">Clicked</th><th class="num">Replied</th><th class="num">Bounced</th><th class="num">Unsubscribed</th><th class="num">Failed</th></tr></thead>
+{%- endmacro %}
+{% macro rate(v) -%}{{ (v ~ '% of sent') if v is not none else 'nothing sent' }}{%- endmacro %}
+{% block content %}
+{% set args = request.args %}
+{% set t = report.total %}
+{% set export_url = url_for('reports.export') %}
+<div class="page-head">
+  <div><h1>Reports</h1><div class="sub">Campaign emails sent, opened, replied, bounced and unsubscribed
+    {% if f.start or f.end %}{% if f.start %}from {{ f.start.strftime('%d %b %Y') }}{% endif %} {% if f.end %}to {{ f.end.strftime('%d %b %Y') }}{% endif %}{% else %}since the beginning{% endif %},
+    per mailbox, per campaign and per day. One-to-one emails from the Inbox and WhatsApp are in <a href="{{ url_for('outbox.activity') }}">Activity</a>.</div></div>
+</div>
+<div class="card mb2">
+  <form class="filters" method="get" data-autosubmit>
+    <label class="field"><span class="lbl">From</span><input type="date" name="from" value="{{ f.start.isoformat() if f.start else '' }}"></label>
+    <label class="field"><span class="lbl">To</span><input type="date" name="to" value="{{ f.end.isoformat() if f.end else '' }}"></label>
+    <label class="field"><span class="lbl">Mailbox</span>
+      <select name="mailbox"><option value="">All mailboxes</option>{% for mb in mailboxes %}<option value="{{ mb.id }}" {{ 'selected' if f.mailbox_id == mb.id }}>{{ mb.name }} ({{ mb.email }})</option>{% endfor %}</select></label>
+    <label class="field"><span class="lbl">Campaign</span>
+      <select name="campaign"><option value="">All campaigns</option>{% for cp in campaigns %}<option value="{{ cp.id }}" {{ 'selected' if f.campaign_id == cp.id }}>{{ cp.name }}</option>{% endfor %}</select></label>
+    <label class="field"><span class="lbl">Status (email list)</span>
+      <select name="status"><option value="">All</option>{% for k, label in statuses %}<option value="{{ k }}" {{ 'selected' if f.status == k }}>{{ label }}</option>{% endfor %}</select></label>
+    <button class="btn btn-primary">Apply</button><a class="btn btn-ghost" href="{{ url_for('reports.index') }}">Reset</a>
+  </form>
+  <div class="report-presets">
+    {% for label, a, b in presets %}<a class="btn btn-sm{{ ' btn-primary' if f.start == a and f.end == b }}" href="{{ url_for('reports.index') }}?{{ qs(args, ['page', 'from', 'to', 'all'], **{'from': a.isoformat(), 'to': b.isoformat()}) }}">{{ label }}</a>{% endfor %}
+    <a class="btn btn-sm{{ ' btn-primary' if not f.start and not f.end }}" href="{{ url_for('reports.index') }}?{{ qs(args, ['page', 'from', 'to', 'all'], all=1) }}">All time</a>
+  </div>
+</div>
+
+<div class="grid g4 mb2">
+  {{ stat('Emails sent', t.sent, (t.failed ~ ' failed to send') if t.failed else 'none failed') }}
+  {{ stat('Replied', t.replied, rate(t.replied_rate), 'good' if t.replied else '') }}
+  {{ stat('Bounced', t.bounced, rate(t.bounced_rate), 'bad' if t.bounced else '') }}
+  {{ stat('Unsubscribed', t.unsubscribed, rate(t.unsubscribed_rate)) }}
+  {{ stat('Opened', t.opened, rate(t.opened_rate)) }}
+  {{ stat('Clicked', t.clicked, rate(t.clicked_rate)) }}
+  {{ stat('Mailboxes used', report.mailboxes|length) }}
+  {{ stat('Campaigns', report.campaigns|length) }}
+</div>
+
+<div class="card mb2">
+  <div class="card-head"><h2>By mailbox</h2><a class="btn btn-sm" href="{{ export_url }}?{{ qs(args, ['page'], what='mailboxes') }}">{{ icon('download') }} CSV</a></div>
+  {% if report.mailboxes %}
+  <div class="table-wrap"><table class="tbl tbl-compact">
+    {{ heads('Mailbox') }}
+    <tbody>
+    {% for r in report.mailboxes %}
+      <tr><td>{% if r.id %}<a class="primary" href="{{ url_for('reports.index') }}?{{ qs(args, ['page'], mailbox=r.id) }}">{{ r.name }}</a><div class="sub">{{ r.email }}</div>{% else %}<span class="primary">{{ r.name }}</span><div class="sub">sent before mailboxes were tracked, or the mailbox was deleted</div>{% endif %}</td>{{ numbers(r) }}</tr>
+    {% endfor %}
+    {% if report.mailboxes|length > 1 %}<tr class="report-total"><td><b>Total</b></td>{{ numbers(t) }}</tr>{% endif %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty"><h3>Nothing in this period</h3><p>No campaign email was sent, opened, answered or bounced with these filters. Try a longer date range.</p></div>{% endif %}
+</div>
+
+{% if report.campaigns %}
+<div class="card mb2">
+  <div class="card-head"><h2>By campaign</h2><a class="btn btn-sm" href="{{ export_url }}?{{ qs(args, ['page'], what='campaigns') }}">{{ icon('download') }} CSV</a></div>
+  <div class="table-wrap"><table class="tbl tbl-compact">
+    {{ heads('Campaign') }}
+    <tbody>
+    {% for r in report.campaigns %}
+      <tr><td><a class="primary" href="{{ url_for('reports.index') }}?{{ qs(args, ['page'], campaign=r.id) }}">{{ r.name }}</a></td>{{ numbers(r) }}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endif %}
+
+{% if report.days %}
+<div class="card mb2">
+  <div class="card-head"><h2>By day</h2><a class="btn btn-sm" href="{{ export_url }}?{{ qs(args, ['page'], what='days') }}">{{ icon('download') }} CSV</a></div>
+  <div class="table-wrap report-days"><table class="tbl tbl-compact">
+    {{ heads('Day') }}
+    <tbody>
+    {% for r in report.days %}
+      <tr><td class="nowrap">{{ r.date.strftime('%a %d %b %Y') }}</td>{{ numbers(r) }}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endif %}
+
+<div class="card" id="emails">
+  <div class="card-head"><h2>Emails{% if f.status %}: {{ f.status }}{% endif %}</h2><a class="btn btn-sm" href="{{ export_url }}?{{ qs(args, ['page'], what='emails') }}">{{ icon('download') }} CSV</a></div>
+  {% if page.items %}
+  <div class="table-wrap"><table class="tbl tbl-compact">
+    <thead><tr><th>When</th><th>Status</th><th>Recipient</th><th>Campaign</th><th>Stage</th><th>Mailbox</th><th>Subject</th></tr></thead>
+    <tbody>
+    {% for r in page.items %}
+      <tr>
+        <td class="nowrap">{{ r.at|dt }}</td>
+        <td>{{ pill(r.type) }}</td>
+        <td><a class="primary" href="{{ url_for('enrollments.detail', enrollment_id=r.enrollment_id) }}">{{ r.email }}</a></td>
+        <td>{{ r.campaign }}</td>
+        <td>{{ r.stage or '' }}</td>
+        <td>{{ r.mailbox or '' }}</td>
+        <td>{{ r.subject or '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {{ pager(page, args, url_for('reports.index')) }}
+  {% else %}<div class="empty"><h3>No emails</h3><p>Nothing matches these filters.</p></div>{% endif %}
+</div>
+{% endblock %}

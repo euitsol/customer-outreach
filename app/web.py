@@ -223,12 +223,13 @@ def register():
     from app.views.inbox import bp as inbox_bp
     from app.views.outbox import bp as outbox_bp
     from app.views.people import bp as people_bp
+    from app.views.reports import bp as reports_bp
     from app.views.tasks import bp as tasks_bp
     from app.views.tracking import bp as tracking_bp
     from app.views.webhooks import bp as webhooks_bp
     from app.views.workspace import bp as workspace_bp
     for b in (admin_bp, api_bp, calls_bp, campaigns_bp, companies_bp, dashboard_bp, deals_bp, enrollments_bp, help_bp,
-              imports_bp, inbox_bp, outbox_bp, people_bp, tasks_bp, tracking_bp, webhooks_bp, workspace_bp):
+              imports_bp, inbox_bp, outbox_bp, people_bp, reports_bp, tasks_bp, tracking_bp, webhooks_bp, workspace_bp):
         app.register_blueprint(b)
 
 

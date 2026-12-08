@@ -37,6 +37,7 @@ MODULES = {
     "enrollments": ("outreach", "enrollments.index", ("enrollments",)),
     "outbox": ("outreach", "outbox.index", ("outbox",)),
     "activity": ("outreach", "outbox.activity", ("outbox.activity", "outbox.activity_export")),
+    "reports": ("outreach", "reports.index", ("reports",)),
     "import": ("outreach", "imports.upload", ("imports",)),
     "templates": ("library", "admin.templates", ("admin.templates", "admin.template_json")),
     "tags": ("library", "admin.tags", ("admin.tags",)),

@@ -104,7 +104,7 @@ def test_help_requires_sign_in():
 @pytest.mark.parametrize("url, slug", [
     ("/", "dashboard"), ("/inbox", "inbox"), ("/calls", "calls"), ("/tasks", "tasks"), ("/people", "people"),
     ("/companies", "companies"), ("/deals", "deals"), ("/campaigns", "campaigns"), ("/enrollments", "enrollments"),
-    ("/outbox", "outbox"), ("/activity", "activity"), ("/import", "import"), ("/templates", "templates"),
+    ("/outbox", "outbox"), ("/activity", "activity"), ("/reports", "reports"), ("/import", "import"), ("/templates", "templates"),
     ("/tags", "tags"), ("/suppression", "suppression"), ("/settings", "settings"),
     ("/settings/integrations", "integrations"), ("/settings/fields", "fields"), ("/settings/pipelines", "fields"),
     ("/settings/users", "users"), ("/settings/api-keys", "api-keys"), ("/settings/audit", "audit"),
