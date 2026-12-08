@@ -98,7 +98,8 @@ def connect(session, call_id, call_sid, to=None):
 
 def record_status(session, form):
     """Apply one progress update from Twilio (the person's phone ringing / answered / ended, or the final
-    result of the dial). Updates can arrive late or twice; a finished call never goes back. Returns the Call."""
+    result of the dial). Updates can arrive late or twice; a finished call never goes back to ringing. Returns the
+    Call."""
     sid = form.get("ParentCallSid") or form.get("CallSid")
     call = session.query(Call).filter(Call.external_id == sid).first() if sid else None
     if call is None:
@@ -108,10 +109,12 @@ def record_status(session, form):
     status = "initiated" if status == "queued" else status
     now = utcnow()
     if status in FINAL:
-        if call.status not in FINAL:
-            # the caller hanging up after the person answered ends the dial as "canceled" on some routes
-            call.status = "completed" if call.answered_at and status == "canceled" else status
-            call.ended_at = now
+        # Twilio's result replaces whatever the browser guessed when it closed the row (it only sees a hang-up).
+        # The caller hanging up after the person answered ends the dial as "canceled" on some routes.
+        call.status = "completed" if call.answered_at and status == "canceled" else status
+        call.ended_at = call.ended_at or now
+        if call.status != "failed":
+            call.error = None
         seconds = form.get("DialCallDuration") or form.get("CallDuration")
         if call.status == "completed" and str(seconds or "").isdigit():
             call.duration_seconds = int(seconds)

@@ -65,7 +65,16 @@ def start():
     who = call.person
     return jsonify(id=call.id, to=call.to_number,
                    person={"id": who.id, "name": who.display_name} if who is not None else None,
-                   end_url=url_for("calls.end", call_id=call.id), note_url=url_for("calls.note", call_id=call.id))
+                   end_url=url_for("calls.end", call_id=call.id), note_url=url_for("calls.note", call_id=call.id),
+                   status_url=url_for("calls.status", call_id=call.id))
+
+
+@bp.route("/calls/<int:call_id>.json")
+def status(call_id):
+    """How the call stands in the log (the softphone shows Twilio's result: busy, no answer, ...)."""
+    call = get_or_404(Call, call_id)
+    return jsonify(id=call.id, status=call.status, outcome=call_svc.outcome_label(call), error=call.error,
+                   final=call.status in call_svc.FINAL)
 
 
 @bp.route("/calls/<int:call_id>/end", methods=["POST"])

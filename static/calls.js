@@ -46,7 +46,7 @@
       return "The browser blocked the microphone. Allow microphone access for this site and try again.";
     if (name === "NotFoundError" || /Requested device not found/i.test(text)) return "No microphone was found on this computer.";
     if (code === 20101 || code === 20104 || code === 31204 || code === 31205) return "The calling session expired. Reload the page and try again.";
-    if (code === 31005 || code === 31009 || code === 31000 || code === 53000) return "Lost the connection to Twilio. Check your internet connection.";
+    if (code === 31009 || code === 31000 || code === 53000) return "Lost the connection to Twilio. Check your internet connection.";
     if (code === 31002 || code === 31003) return "Twilio could not connect the call. Check the number and try again.";
     if (code === 13224 || code === 13223) return "Twilio says this number is not valid.";
     if (code === 13227 || code === 21215) return "Calls to this country are not enabled in your Twilio account (Voice > Geo permissions).";
@@ -85,7 +85,7 @@
     inCall(false);
     muteBtn.textContent = "Mute";
     if (reason) say(reason, "bad");
-    else say(answeredAt ? "Call ended (" + clock() + ")" : "Call cancelled", answeredAt ? "good" : "");
+    else say(answeredAt ? "Call ended (" + clock() + ")" : "Call ended without an answer", answeredAt ? "good" : "");
     if (!ended) return;
     try {
       await request(ended.end_url, { answered: answeredAt ? "1" : "", seconds: String(seconds), reason: reason || "" });
@@ -93,6 +93,19 @@
     noteForm.action = ended.note_url;
     noteForm.hidden = false;
     noteForm.querySelector("textarea").focus();
+    if (!reason) showOutcome(ended, 4);
+  }
+
+  /* The phone network's verdict (busy, no answer, failed) reaches the server a moment after the line drops. */
+  function showOutcome(ended, tries) {
+    setTimeout(async () => {
+      if (!finished || row !== ended) return;                 // a new call has started
+      let now = null;
+      try { now = await request(ended.status_url); } catch (e) { return; }
+      if (now.status === "failed") say("Call failed" + (now.error ? ": " + now.error : ""), "bad");
+      else if (now.status === "busy" || now.status === "no-answer") say(now.outcome + ": " + ended.to, "bad");
+      else if (tries > 1 && now.status === "canceled") showOutcome(ended, tries - 1);   // Twilio may still correct it
+    }, 1200);
   }
 
   async function start() {
@@ -130,7 +143,8 @@
     call.on("disconnect", () => finish());
     call.on("cancel", () => finish());
     call.on("reject", () => finish());
-    call.on("error", e => finish(explain(e)));
+    // 31005: Twilio hung up its side, which is also how a busy or unreachable number ends. Not a fault here.
+    call.on("error", e => finish(e && e.code === 31005 ? "" : explain(e)));
   }
 
   callBtn.addEventListener("click", start);

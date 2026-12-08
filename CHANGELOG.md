@@ -14,6 +14,8 @@
   person page and in inbox threads. Do-not-contact people and numbers are refused. Needs `TWILIO_VOICE_FROM`,
   `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_TWIML_APP_SID` (`tools/twilio_voice_setup.py` creates
   the key and the TwiML App); new table `calls` (migration 0006). Outgoing only, not recorded.
+  When the number is busy or does not answer, the dial pad says so (it used to report a lost connection), and
+  Twilio's result replaces the browser's guess in the call log.
 - **Google mailboxes in one step**: the Add mailbox form has a provider choice. *Google (Gmail / Google
   Workspace)* needs only the name, address and App Password (servers `smtp.gmail.com:465` /
   `imap.gmail.com:993` are filled in, spaces in the app password are ignored), with step-by-step App Password

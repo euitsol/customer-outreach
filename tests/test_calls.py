@@ -173,6 +173,16 @@ def test_unanswered_and_failed_calls(client, twilio):
     cid = post(client, "/calls/start", number="+353871237777").get_json()["id"]
     assert post(client, f"/calls/{cid}/end").get_json()["status"] == "canceled"
 
+    # the line dropped (the browser can only guess "cancelled"); Twilio then says the number was busy
+    started = post(client, "/calls/start", number="+8801700000000").get_json()
+    cid = started["id"]
+    hook("/webhooks/twilio/voice", {"CallSid": "CAparent5", "To": "+8801700000000", "CallId": str(cid)})
+    post(client, f"/calls/{cid}/end")
+    hook("/webhooks/twilio/voice/status", {"CallSid": "CAc5", "ParentCallSid": "CAparent5", "CallStatus": "busy",
+                                           "CallDuration": "0", "SipResponseCode": "486"})
+    now = client.get(started["status_url"]).get_json()
+    assert (now["status"], now["outcome"], now["final"], now["error"]) == ("busy", "Busy", True, None)
+
 
 def test_do_not_contact_rules_block_calls(client, twilio):
     pid = make_person("dnc@calls.example", "+353851112222", first="Dara")
