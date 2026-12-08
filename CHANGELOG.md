@@ -8,6 +8,12 @@
   registered by Twilio Content SID (`HX...`), and a STOP reply opts the person out of WhatsApp.
 
 ### Added
+- **Incoming calls**: calls to the Twilio number ring in every open tab of the panel (a card with Answer /
+  Decline on any page, the caller's name when known, an optional desktop notification) and, at the same time, on
+  up to ten phones listed under *Calls > When someone calls*. The first to answer gets the caller; unanswered
+  calls are logged as *Missed* and the caller hears that nobody is available. New webhook
+  `/webhooks/twilio/voice/incoming` (`tools/twilio_voice_setup.py` points the number at it); settings
+  `voice_ring_browser`, `voice_forward_numbers`, `voice_ring_seconds`.
 - **Calls**: a softphone in the panel. The new *Calls* page dials any number or a person from the browser
   (Twilio Voice, your Twilio number as caller ID) with mute, keypad and hang-up, and keeps a call log with
   result, duration, who called and a note; calls also show on the person's timeline. *Call* buttons on the

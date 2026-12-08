@@ -35,6 +35,9 @@ def whatsapp_status():
     return _handle("status")
 
 
+NOBODY = "Sorry, nobody is available to take your call right now. Please try again later."
+
+
 def _voice_form():
     form = request.form.to_dict()
     if not voice.verify_signature(config.TRACK_BASE_URL + request.path, form, request.headers.get("X-Twilio-Signature")):
@@ -59,11 +62,33 @@ def voice_connect():
     return _twiml(voice.dial_twiml(call.to_number))
 
 
+@bp.route(voice.INCOMING_PATH, methods=["POST"])
+def voice_incoming():
+    """Someone rang our number (this is the number's "a call comes in" URL): ring the panel and the phones
+    set on the Calls page."""
+    from app import settings as app_settings
+    form = _voice_form()
+    sess = db()
+    call = calls.receive(sess, form)
+    if call is None:
+        return _twiml(voice.reject_twiml(NOBODY))
+    s = app_settings.load(sess)
+    identities, numbers = calls.ring_targets(sess, s)
+    if not (identities or numbers):                        # ringing is switched off everywhere
+        calls.record_status(sess, {"CallSid": call.external_id, "CallStatus": "completed"})
+        sess.commit()
+        return _twiml(voice.reject_twiml(NOBODY))
+    sess.commit()
+    return _twiml(voice.ring_twiml(call.id, identities, numbers, min(max(s["voice_ring_seconds"], 5), 60)))
+
+
 @bp.route(voice.STATUS_PATH, methods=["POST"])
 def voice_status():
     """Progress of the person's phone (ringing, answered, ended) and the final result of the dial."""
     form = _voice_form()
     sess = db()
-    calls.record_status(sess, form)
+    call = calls.record_status(sess, form)
     sess.commit()
+    if call is not None and call.direction == "in" and form.get("DialCallStatus") and call.status != "completed":
+        return _twiml(voice.reject_twiml(NOBODY))          # the caller is still on the line: say why it stops
     return _twiml(voice.EMPTY_TWIML)

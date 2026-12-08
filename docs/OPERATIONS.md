@@ -154,7 +154,15 @@ in `static/vendor/`), and Twilio rings the number with your Twilio number as cal
 5. Serve the panel over **https** (browsers refuse the microphone otherwise) and let WebRTC out: UDP
    10000-60000 to Twilio's media ranges, or TCP/TLS 443 as the fallback.
 
-How a call runs: `POST /calls/start` checks the number and the do-not-contact rules and writes a `calls` row;
+Incoming calls: the same script sets the number's "A call comes in" URL to
+`https://<TRACK_BASE_URL host>/webhooks/twilio/voice/incoming` and its status callback to
+`/webhooks/twilio/voice/status` (voice only; WhatsApp and SMS settings stay as they are). A call is logged in
+`calls` (`direction` in) and answered with a `<Dial>` that rings every active user's browser identity
+(`admin`, `user_<id>`) plus the phones saved under *Calls > When someone calls*, ten targets at most, for
+`voice_ring_seconds`. A browser rings only while the panel is open in a tab (`static/phone.js` registers the
+Twilio device on every page). Forwarded legs to your phones are billed by Twilio.
+
+How an outgoing call runs: `POST /calls/start` checks the number and the do-not-contact rules and writes a `calls` row;
 the browser then connects with that row's id; Twilio posts to `/webhooks/twilio/voice` and gets a `<Dial>`
 only for a row that is waiting and whose number matches; progress and the final result arrive at
 `/webhooks/twilio/voice/status`. Both webhooks are verified with `X-Twilio-Signature`. Calls are not recorded.

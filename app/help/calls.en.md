@@ -16,6 +16,22 @@ The Calls page is a phone inside the CRM. You can call a person you already have
 
 You can also start from a person: open them under [People](/help/people) and press **Call**, or press **Call** at the top of a thread in the [Inbox](/help/inbox).
 
+## When someone calls you
+
+Calls to your Twilio number ring **in the browser** and, if you list them, on **your own phones** at the same time. Whoever answers first gets the caller.
+
+1. Scroll to **When someone calls** at the bottom of the Calls page.
+2. Keep **Ring in the browser** ticked. Press **Turn on notifications in this browser** once on each computer, so a pop-up appears even when you are looking at another window.
+3. Under **Also ring these phones**, write one number per line with its country code. You can list up to ten.
+4. Choose how many seconds everything rings, then **Save**.
+
+When a call comes in, a card appears at the top right of any page of the panel with the caller's name (if they are in the CRM) and **Answer** / **Decline**. After you answer you get **Mute** and **Hang up**. Declining only stops it in your browser; your phones keep ringing.
+
+* Keep the panel open in a browser tab. A closed browser cannot ring.
+* On your phones you see the caller's real number.
+* If nobody answers in time, the caller hears that nobody is available, and the call is listed as **Missed**.
+* Switch off voicemail on the phones you list. A voicemail counts as answering and can take the call before you do.
+
 ## The call log
 
 Each row shows who was called, the result, when, who placed it, and the note.
@@ -26,6 +42,7 @@ Each row shows who was called, the result, when, who placed it, and the note.
 | No answer | It rang and nobody picked up |
 | Busy | Their line was busy |
 | Cancelled | You hung up before they answered |
+| Missed | Someone called you and nobody answered |
 | Failed | The call could not be connected; the reason is shown under it |
 
 * Click a note to change it, or **Add a note** to write one later.
@@ -39,5 +56,6 @@ Each row shows who was called, the result, when, who placed it, and the note.
 * Keep the Calls page open during a call. Closing or leaving the page ends the call; the browser warns you first.
 * People marked **Do not contact**, people who opted out of phone calls, and numbers on the [Do not contact](/help/suppression) list cannot be called.
 * Calls are not recorded.
+* The first time you open the panel after a browser restart, click anywhere on the page: browsers keep a page silent until you have touched it, so the ringtone may not play before that. The notification still appears.
 * If the page says *Calling is not set up yet*, ask whoever runs the server: the steps are under [Integrations](/help/integrations).
 * If a call fails with a message about the country not being enabled, that country must be ticked in Twilio (Voice > Geo permissions). A Twilio trial account can only call verified numbers.

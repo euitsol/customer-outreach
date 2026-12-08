@@ -364,7 +364,8 @@ def timeline(session, person, limit=100):
                       "task": t})
     from app.crm.calls import outcome_label
     for c in session.query(Call).filter(Call.person_id == person.id).order_by(Call.id.desc()).limit(limit):
-        items.append({"when": c.started_at, "kind": "call", "title": f"Call to {c.to_number}: {outcome_label(c)}",
+        items.append({"when": c.started_at, "kind": "call",
+                      "title": f"Call {'from' if c.direction == 'in' else 'to'} {c.number}: {outcome_label(c)}",
                       "body": c.note, "user": c.user.label if c.user else None, "status": c.status, "call": c})
     items = [i for i in items if i["when"]]
     items.sort(key=lambda i: i["when"], reverse=True)

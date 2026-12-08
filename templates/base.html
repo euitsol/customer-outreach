@@ -8,7 +8,7 @@
 <meta name="csrf" content="{{ csrf_token() }}">
 <meta name="robots" content="noindex,nofollow">
 <title>{% block title %}Outreach{% endblock %} · Outreach CRM</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}?v=7">
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}?v=8">
 <script>try{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
@@ -74,6 +74,11 @@
   {% endif %}
 </div>
 <script src="{{ url_for('static', filename='app.js') }}?v=6"></script>
+{% if voice_ready %}
+<div id="phone" hidden data-token-url="{{ url_for('calls.token') }}" data-status-url="{{ url_for('calls.status', call_id=0) }}" data-log-url="{{ url_for('calls.index') }}"></div>
+<script src="{{ url_for('static', filename='vendor/twilio-voice-2.19.0.min.js') }}"></script>
+<script src="{{ url_for('static', filename='phone.js') }}?v=1"></script>
+{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

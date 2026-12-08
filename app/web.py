@@ -198,7 +198,15 @@ def inject():
         "auth_enabled": login_required(),
         "year": utcnow().year,
         "help_slug": help_docs.slug_for(request.endpoint),
+        "voice_ready": _voice_ready(),
     }
+
+
+def _voice_ready():
+    """Load the softphone on this page (so an incoming call can ring on any page of the panel)."""
+    from app.channels import voice
+    from app.views.admin import login_required
+    return voice.configured() and bool(flask_session.get("auth") or not login_required())
 
 
 def register():

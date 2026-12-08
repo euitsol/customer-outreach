@@ -94,6 +94,11 @@ Twilio Voice SDK, token from `/calls/token`) connects with that row's id → Twi
 finished call never goes back). The browser also reports the end (`/calls/<id>/end`) so a row closes even when
 Twilio's update is lost.
 
+**Incoming call**: Twilio posts to `/webhooks/twilio/voice/incoming` → `calls.receive` logs it (`direction` in,
+person by phone) → `calls.ring_targets` (browser identities + forwarding numbers from settings) →
+`voice.ring_twiml` → the browser (`static/phone.js`, on every page) shows the card and reports
+`/calls/<id>/answered` → the dial result at `/webhooks/twilio/voice/status` → `calls._record_incoming`.
+
 **Import**: parse → map → analyse (dry run) → apply: `people.upsert` (match by any known email) →
 company by website domain / name → enroll (campaign mode) → per-stage overrides → recompute schedule.
 

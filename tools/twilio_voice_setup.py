@@ -7,7 +7,10 @@ Uses TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / TRACK_BASE_URL. In your Twilio acc
   * creates (or re-points) a TwiML App named "Outreach CRM softphone" whose Voice URL is
     <TRACK_BASE_URL>/webhooks/twilio/voice,
   * creates an API key named "Outreach CRM softphone" unless TWILIO_API_KEY_SID is already set,
+  * points incoming calls on the caller ID number at <TRACK_BASE_URL>/webhooks/twilio/voice/incoming
+    (only its voice settings; WhatsApp and SMS on the number are untouched),
 and prints the lines to add to .env. The API key secret is shown once only. Places no calls.
+Safe to run again: it keeps what already exists.
 """
 import os
 import sys
@@ -68,7 +71,17 @@ wa = (os.environ.get("TWILIO_WHATSAPP_FROM") or "").replace("whatsapp:", "")
 voice_numbers = [n["phone_number"] for n in numbers]
 caller = os.environ.get("TWILIO_VOICE_FROM") or (wa if wa in voice_numbers else "") or (
     voice_numbers[0] if len(voice_numbers) == 1 else "")
-print("\n# --- add to .env, then redeploy ---")
+if caller:
+    match = [n for n in numbers if n["phone_number"] == caller]
+    if match:
+        with httpx.Client(auth=(sid, token), timeout=30) as client:
+            call("POST", f"/IncomingPhoneNumbers/{match[0]['sid']}.json", VoiceUrl=base + "/webhooks/twilio/voice/incoming",
+                 VoiceMethod="POST", StatusCallback=base + "/webhooks/twilio/voice/status", StatusCallbackMethod="POST")
+        print(f"Incoming calls to {caller} now go to {base}/webhooks/twilio/voice/incoming", file=sys.stderr)
+    else:
+        print(f"{caller} is not a voice number in this Twilio account: incoming calls were not set up.", file=sys.stderr)
+
+print("\n# --- .env needs these lines (redeploy after adding or changing any) ---")
 print(f"TWILIO_VOICE_FROM={caller}")
 print(f"TWILIO_API_KEY_SID={key_sid}")
 print(f"TWILIO_API_KEY_SECRET={key_secret}")

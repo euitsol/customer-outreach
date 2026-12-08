@@ -19,6 +19,8 @@ from app import config
 from app.channels.whatsapp import verify_signature  # noqa: F401  (same signing scheme for every Twilio webhook)
 
 VOICE_PATH = "/webhooks/twilio/voice"
+INCOMING_PATH = "/webhooks/twilio/voice/incoming"   # the phone number's "a call comes in" URL
+MAX_RING_TARGETS = 10                               # Twilio rings at most ten parties at once
 STATUS_PATH = "/webhooks/twilio/voice/status"
 TOKEN_TTL_SECONDS = 3600
 
@@ -39,9 +41,9 @@ def _b64(data):
     return base64.urlsafe_b64encode(data).rstrip(b"=")
 
 
-def access_token(identity, ttl=TOKEN_TTL_SECONDS, now=None):
+def access_token(identity, ttl=TOKEN_TTL_SECONDS, now=None, incoming=False):
     """A Twilio access token (JWT, HS256 with the API key secret) that lets one browser place calls through
-    our TwiML App. It cannot receive calls and expires after `ttl` seconds."""
+    our TwiML App and, with `incoming`, be rung as `identity`. Expires after `ttl` seconds."""
     now = int(now or time.time())
     header = {"typ": "JWT", "alg": "HS256", "cty": "twilio-fpa;v=1"}
     payload = {
@@ -50,6 +52,8 @@ def access_token(identity, ttl=TOKEN_TTL_SECONDS, now=None):
         "grants": {"identity": identity,
                    "voice": {"outgoing": {"application_sid": config.TWILIO_TWIML_APP_SID}}},
     }
+    if incoming:
+        payload["grants"]["voice"]["incoming"] = {"allow": True}
     signed = b".".join(_b64(json.dumps(part, separators=(",", ":")).encode()) for part in (header, payload))
     signature = hmac.new(config.TWILIO_API_KEY_SECRET.encode(), signed, hashlib.sha256).digest()
     return (signed + b"." + _b64(signature)).decode()
@@ -65,6 +69,18 @@ def dial_twiml(number):
             f'<Number statusCallback={quoteattr(status_url)} statusCallbackMethod="POST" '
             f'statusCallbackEvent="initiated ringing answered completed">{escape(number)}</Number>'
             '</Dial></Response>')
+
+
+def ring_twiml(call_id, identities, numbers, seconds):
+    """An incoming call: ring these panel browsers and phones together; the first to answer gets the caller
+    (who hears ringing until then). The browsers learn which `calls` row it is from the CallId parameter."""
+    status_url = quoteattr(config.TRACK_BASE_URL + STATUS_PATH)
+    targets = [f'<Client><Identity>{escape(i)}</Identity><Parameter name="CallId" value="{int(call_id)}"/></Client>'
+               for i in identities]
+    targets += [f"<Number>{escape(n)}</Number>" for n in numbers]
+    return ('<?xml version="1.0" encoding="UTF-8"?><Response>'
+            f'<Dial answerOnBridge="true" timeout="{int(seconds)}" action={status_url} method="POST">'
+            + "".join(targets[:MAX_RING_TARGETS]) + "</Dial></Response>")
 
 
 def reject_twiml(reason):

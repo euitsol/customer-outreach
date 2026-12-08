@@ -215,6 +215,13 @@ when, who placed it and the note; calls to people in the CRM also appear on thei
 do-not-contact and numbers on the do-not-contact list cannot be called. Calls are not recorded. Keep the page
 open while you talk: leaving it ends the call.
 
+**Incoming calls.** When someone calls your Twilio number, a card with **Answer** and **Decline** appears at the
+top right of whatever page of the panel is open, and the phones you listed ring at the same time; whoever answers
+first gets the caller. Set this up at the bottom of the Calls page under *When someone calls*: keep *Ring in the
+browser* ticked, press *Turn on notifications in this browser* once, and write the phones to ring, one per line
+with the country code (up to ten). Keep the panel open in a tab, and switch off voicemail on those phones.
+Unanswered calls are listed as **Missed**.
+
 ## 7. Deals and the pipeline
 
 ![Deals board](images/04-deals.png)

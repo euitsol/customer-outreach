@@ -467,3 +467,9 @@ details.fold[open] > summary { margin-bottom: 8px; }
 .call-note summary { cursor: pointer; color: var(--muted); }
 .call-note[open] summary { margin-bottom: 4px; }
 @media (max-width: 1000px) { .calls-grid { grid-template-columns: minmax(0, 1fr); } .calls-grid .dialler { order: -1; position: static; } }
+/* incoming call card (every page) */
+.phone-card { position: fixed; top: 16px; right: 16px; z-index: 1000; width: min(340px, calc(100vw - 32px)); background: var(--card); color: var(--text); border: 1px solid var(--border-strong); border-radius: 12px; padding: 14px 16px; box-shadow: 0 12px 34px rgba(0, 0, 0, .28); display: grid; gap: 8px; }
+.phone-card[hidden] { display: none; }
+.phone-card-head { font-weight: 650; font-variant-numeric: tabular-nums; }
+.phone-card-who { font-size: 18px; font-weight: 650; overflow-wrap: anywhere; }
+.phone-card .row .btn { flex: 1; }

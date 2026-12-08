@@ -12,11 +12,12 @@ from app import config
 from app.channels import voice
 from app.clock import utcnow
 from app.crm import audit, normalize, people as people_svc
-from app.models import Call, Person
+from app.models import Call, Person, User
 
 # Twilio's words for how a call ended -> what the call log shows.
 OUTCOMES = {"initiated": "Dialling", "ringing": "Ringing", "in-progress": "In call", "completed": "Answered",
             "busy": "Busy", "no-answer": "No answer", "failed": "Failed", "canceled": "Cancelled"}
+MISSED = {"no-answer", "busy", "canceled"}      # an incoming call nobody picked up
 FINAL = {"completed", "busy", "no-answer", "failed", "canceled"}
 _RANK = {"initiated": 0, "ringing": 1, "in-progress": 2}
 CONNECT_WITHIN = timedelta(minutes=2)      # the browser dials right after `start`; older rows are stale
@@ -29,6 +30,8 @@ class CallBlocked(ValueError):
 
 def outcome_label(call):
     label = OUTCOMES.get(call.status, call.status)
+    if call.direction == "in" and call.status in MISSED:
+        label = "Missed"
     if call.status == "completed" and call.duration_seconds:
         label += f" ({duration_text(call.duration_seconds)})"
     return label
@@ -96,6 +99,100 @@ def connect(session, call_id, call_sid, to=None):
     return call
 
 
+def forward_numbers(value):
+    """The phones that ring on an incoming call, from what was typed in the panel (commas / new lines):
+    (numbers in E.164 without repeats, entries that are not phone numbers)."""
+    good, bad = [], []
+    for raw in (value or "").replace(";", ",").replace("\n", ",").split(","):
+        raw = raw.strip()
+        if not raw:
+            continue
+        number = normalize.phone(raw)
+        if number and number.startswith("+") and number[1:].isdigit():
+            if number not in good and number != normalize.phone(config.TWILIO_VOICE_FROM):
+                good.append(number)
+        else:
+            bad.append(raw)
+    return good, bad
+
+
+def browser_identity(user):
+    """The name a signed-in panel browser registers under with Twilio (the built-in admin login has no user)."""
+    return f"user_{user.id}" if user is not None else "admin"
+
+
+def ring_targets(session, settings):
+    """(browser identities, phone numbers) an incoming call rings, at most ten in all; phones come first in
+    the cut because they are the ones named explicitly."""
+    numbers, _ = forward_numbers(settings["voice_forward_numbers"])
+    numbers = numbers[:voice.MAX_RING_TARGETS]
+    identities = []
+    if settings["voice_ring_browser"]:
+        identities = ["admin"] + [browser_identity(u) for u in
+                                  session.query(User).filter(User.is_active == True).order_by(User.id)]  # noqa: E712
+    return identities[:voice.MAX_RING_TARGETS - len(numbers)], numbers
+
+
+def receive(session, form):
+    """Someone rang our number: log the call (once; Twilio may ask again) and link it to the person whose
+    phone it is. Returns the Call, or None when Twilio sent nothing usable."""
+    sid = (form.get("CallSid") or "")[:64]
+    if not sid:
+        return None
+    call = session.query(Call).filter(Call.external_id == sid).first()
+    if call is not None:
+        return call
+    caller = (form.get("From") or "").strip()
+    number = normalize.phone(caller) if caller.lstrip("+").isdigit() else None      # withheld: "anonymous"
+    person = people_svc.find_by_phone(session, number) if number else None
+    call = Call(direction="in", person_id=person.id if person is not None else None,
+                from_number=number or (caller[:50] or "Unknown"),
+                to_number=normalize.phone(form.get("To") or config.TWILIO_VOICE_FROM) or "Unknown",
+                status="ringing", external_id=sid, started_at=utcnow())
+    session.add(call)
+    session.flush()
+    return call
+
+
+def answered_in_browser(session, call, user=None):
+    """A panel user picked up an incoming call."""
+    if call.direction != "in" or call.status in FINAL:
+        return call
+    call.status = "in-progress"
+    call.answered_at = call.answered_at or utcnow()
+    call.user_id = user.id if user is not None else call.user_id
+    return call
+
+
+def _record_incoming(session, call, form):
+    """Progress of an incoming call. The dial's result says whether anyone (a browser or a forwarded phone)
+    picked up; the caller's own leg ending without one means they gave up."""
+    now = utcnow()
+    dial = (form.get("DialCallStatus") or "").lower()
+    if dial in ("completed", "answered"):
+        seconds = form.get("DialCallDuration")
+        call.status = "completed"
+        if str(seconds or "").isdigit():
+            call.duration_seconds = int(seconds)
+            call.answered_at = call.answered_at or now - timedelta(seconds=int(seconds))
+        call.answered_at = call.answered_at or now
+        call.ended_at = call.ended_at or now
+    elif dial:
+        call.status = "failed" if dial == "failed" and not call.answered_at else (
+            "completed" if call.answered_at else "no-answer")
+        call.ended_at = call.ended_at or now
+    elif (form.get("CallStatus") or "").lower() in FINAL and call.status not in FINAL:
+        call.status = "completed" if call.answered_at else "no-answer"
+        call.ended_at = now
+        if call.answered_at and not call.duration_seconds:
+            call.duration_seconds = max(0, int((now - call.answered_at).total_seconds()))
+    if call.person_id:
+        person = session.get(Person, call.person_id)
+        if person is not None:
+            people_svc.touch(person, call.started_at, contacted=call.status == "completed")
+    return call
+
+
 def record_status(session, form):
     """Apply one progress update from Twilio (the person's phone ringing / answered / ended, or the final
     result of the dial). Updates can arrive late or twice; a finished call never goes back to ringing. Returns the
@@ -104,6 +201,8 @@ def record_status(session, form):
     call = session.query(Call).filter(Call.external_id == sid).first() if sid else None
     if call is None:
         return None
+    if call.direction == "in":
+        return _record_incoming(session, call, form)
     dial = (form.get("DialCallStatus") or "").lower()                 # final word on the whole dial
     status = "completed" if dial == "answered" else dial or (form.get("CallStatus") or "").lower()
     status = "initiated" if status == "queued" else status
@@ -138,6 +237,8 @@ def finish_from_browser(session, call, *, answered=False, seconds=None, reason=N
     (no microphone, no network)."""
     if call.status in FINAL:
         return call
+    if call.direction == "in" and not (answered or call.answered_at):
+        return call                        # declined here; it may still be ringing somewhere else
     now = utcnow()
     if answered and call.answered_at is None:
         call.answered_at = now - timedelta(seconds=seconds or 0)
@@ -179,7 +280,7 @@ def log_query(session, term=None, user_id=None):
     if term:
         like = f"%{term}%"
         q = q.filter(or_(
-            Call.to_number.like(like),
+            Call.to_number.like(like), func.coalesce(Call.from_number, "").like(like),
             func.lower(func.coalesce(Person.first_name, "") + " " + func.coalesce(Person.last_name, "")).like(like),
             func.lower(func.coalesce(Person.email, "")).like(like)))
     if user_id:

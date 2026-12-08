@@ -546,18 +546,19 @@ class WebhookEvent(Base):
 
 
 class Call(Base):
-    """A phone call placed from the panel's softphone (Twilio Voice). `person_id` is empty when the number
-    isn't anyone in the CRM; the row is created before the browser dials, so only approved numbers connect."""
+    """A phone call through Twilio Voice: placed from the panel's softphone (out) or received on our number
+    (in). `person_id` is empty when the other number isn't anyone in the CRM. An outgoing row is created
+    before the browser dials, so only approved numbers connect."""
     __tablename__ = "calls"
     id = Column(Integer, primary_key=True)
-    direction = Column(String(3), nullable=False, default="out")      # out (in: reserved for incoming calls)
+    direction = Column(String(3), nullable=False, default="out")      # out | in
     person_id = Column(Integer, ForeignKey("people.id", ondelete="SET NULL"), index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
-    to_number = Column(String(50), nullable=False)                    # E.164
-    from_number = Column(String(50))                                  # caller ID shown to the person
+    to_number = Column(String(50), nullable=False)                    # E.164 (in: our number)
+    from_number = Column(String(50))                                  # out: our caller ID; in: who called
     # initiated | ringing | in-progress | completed | busy | no-answer | failed | canceled
     status = Column(String(15), nullable=False, default="initiated")
-    external_id = Column(String(64))                                  # Twilio CallSid of the browser leg
+    external_id = Column(String(64))                                  # Twilio CallSid (out: browser leg; in: the caller's leg)
     duration_seconds = Column(Integer)
     note = Column(Text)
     error = Column(Text)
@@ -568,6 +569,11 @@ class Call(Base):
 
     person = relationship("Person")
     user = relationship("User")
+
+    @property
+    def number(self):
+        """The other party: who we rang, or who rang us."""
+        return self.from_number if self.direction == "in" else self.to_number
 
     __table_args__ = (
         UniqueConstraint("external_id", name="uq_calls_external_id"),

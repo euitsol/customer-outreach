@@ -20,8 +20,8 @@
       {% for c in page.items %}
         <tr>
           <td>{% if c.person %}<a class="primary" href="{{ url_for('people.detail', person_id=c.person.id) }}">{{ c.person.display_name }}</a>{% else %}<span class="primary">Unknown number</span>{% endif %}
-            <div class="sub">{{ c.to_number }}</div></td>
-          <td class="nowrap"><span class="pill nodot {{ 'good' if c.status == 'completed' else ('info' if c.status not in final else ('bad' if c.status == 'failed' else 'warn')) }}">{{ outcome(c) }}</span>
+            <div class="sub">{{ 'Incoming' if c.direction == 'in' else 'Outgoing' }} · {{ c.number }}</div></td>
+          <td class="nowrap"><span class="pill nodot {{ 'good' if c.status == 'completed' else ('info' if c.status not in final else ('bad' if c.status == 'failed' or c.direction == 'in' else 'warn')) }}">{{ outcome(c) }}</span>
             {% if c.error %}<div class="sub" style="color:var(--bad)">{{ c.error|truncate(90) }}</div>{% endif %}</td>
           <td class="nowrap small">{{ c.started_at|dt }}{% if c.user %}<div class="muted">by {{ c.user.label }}</div>{% endif %}</td>
           <td class="small">
@@ -29,7 +29,7 @@
               <form method="post" action="{{ url_for('calls.note', call_id=c.id) }}" class="stack mt1">{{ csrf_field() }}
                 <textarea name="note" rows="3">{{ c.note or '' }}</textarea>
                 <button class="btn btn-sm">Save note</button></form></details></td>
-          <td><a class="btn btn-sm" href="{{ url_for('calls.index', person_id=c.person_id, number=c.to_number) }}" title="Call {{ c.to_number }} again">{{ icon('phone') }}</a></td>
+          <td><a class="btn btn-sm" href="{{ url_for('calls.index', person_id=c.person_id, number=c.number) }}" title="Call {{ c.number }}">{{ icon('phone') }}</a></td>
         </tr>
       {% endfor %}
       </tbody>
@@ -65,8 +65,28 @@
     {% endif %}
   </div>
 </div>
+
+{% if ready %}
+<form method="post" action="{{ url_for('calls.incoming') }}" class="card card-pad mt2">{{ csrf_field() }}
+  <div class="section-title"><h2>{{ icon('phone') }} When someone calls {{ caller_id }}</h2></div>
+  <div class="grid g2" style="align-items:start">
+    <div class="stack">
+      <label class="check"><input type="checkbox" name="voice_ring_browser" value="1" {{ 'checked' if s.voice_ring_browser }}><span>Ring in the browser, on every open tab of this panel</span></label>
+      <div class="row"><button type="button" class="btn btn-sm" id="phone-notify" hidden>Turn on notifications in this browser</button><span class="small muted" id="phone-notify-state"></span></div>
+      <label class="field"><span class="lbl">Also ring these phones (one per line, with country code)</span>
+        <textarea name="voice_forward_numbers" rows="3" placeholder="+880 1712 345678">{{ s.voice_forward_numbers|replace(', ', '\n') }}</textarea></label>
+      <label class="field" style="max-width:220px"><span class="lbl">Ring for (seconds)</span><input type="number" name="voice_ring_seconds" min="5" max="60" value="{{ s.voice_ring_seconds }}"></label>
+      <div><button class="btn btn-primary btn-sm">Save</button></div>
+    </div>
+    <div class="small muted">
+      <p>Everything rings at the same time and the first to pick up gets the caller. On your phones the caller's own number is shown. If nobody answers in time, the caller hears that nobody is available.</p>
+      <p>A browser only rings while this panel is open in a tab, so keep one open. A phone's voicemail counts as answering: switch voicemail off on the phones listed here, or it can take the call before you do.</p>
+      <p>Twilio must send calls here. The number's "A call comes in" address has to be<br><code>{{ incoming_url }}</code> <button type="button" class="btn btn-ghost btn-sm" data-copy="{{ incoming_url }}">copy</button><br>(the setup script sets it).</p>
+    </div>
+  </div>
+</form>
+{% endif %}
 {% endblock %}
 {% block scripts %}{% if ready %}
-<script src="{{ url_for('static', filename='vendor/twilio-voice-2.19.0.min.js') }}"></script>
-<script src="{{ url_for('static', filename='calls.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='calls.js') }}?v=3"></script>
 {% endif %}{% endblock %}

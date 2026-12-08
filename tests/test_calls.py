@@ -70,14 +70,15 @@ def test_calls_page_explains_what_is_missing_until_configured(client, monkeypatc
     assert r.status_code == 400 and "not set up" in r.get_json()["error"]
 
 
-def test_token_is_a_twilio_access_token_for_outgoing_calls_only(client, twilio):
+def test_token_is_a_twilio_access_token(client, twilio):
     token = client.get("/calls/token").get_json()["token"]
     head, body, sig = token.split(".")
     pad = lambda part: part + "=" * (-len(part) % 4)                       # noqa: E731
     payload = json.loads(base64.urlsafe_b64decode(pad(body)))
     assert json.loads(base64.urlsafe_b64decode(pad(head))) == {"typ": "JWT", "alg": "HS256", "cty": "twilio-fpa;v=1"}
     assert payload["iss"] == "SKtest" and payload["sub"] == "ACtest" and payload["exp"] - payload["iat"] == 3600
-    assert payload["grants"] == {"identity": "admin", "voice": {"outgoing": {"application_sid": "APtest"}}}
+    assert payload["grants"] == {"identity": "admin", "voice": {"outgoing": {"application_sid": "APtest"},
+                                                                "incoming": {"allow": True}}}
     expected = hmac.new(b"keysecret", f"{head}.{body}".encode(), hashlib.sha256).digest()
     assert base64.urlsafe_b64decode(pad(sig)) == expected
     assert app.test_client().get("/calls/token").status_code == 302          # signed-out: to the login page
@@ -233,3 +234,78 @@ def test_people_lookup_for_the_dialler(client, twilio):
 
 def test_start_needs_the_csrf_token(client, twilio):
     assert client.post("/calls/start", data={"number": "+353871234567"}).status_code == 400
+
+
+# ---------------------------------------------------------------------- incoming calls
+
+def test_incoming_call_rings_browsers_and_phones_and_is_logged(client, twilio):
+    pid = make_person("caller@calls.example", "+353861234500", first="Cara")
+    r = post(client, "/calls/incoming", voice_ring_browser="1", voice_ring_seconds="20",
+             voice_forward_numbers="+880 1712 345678\n00353 87 111 2233, +8801712345678")
+    assert r.status_code == 302
+    page = client.get("/calls").get_data(as_text=True)
+    assert "+8801712345678\n+353871112233</textarea>" in page                # normalised, no repeats
+    assert "https://track.example.com/webhooks/twilio/voice/incoming" in page and "phone.js" in page
+
+    ringing = {"CallSid": "CAin1", "From": "+353861234500", "To": "+18175550123", "CallStatus": "ringing"}
+    assert hook("/webhooks/twilio/voice/incoming", ringing, sign=False).status_code == 403
+    xml = hook("/webhooks/twilio/voice/incoming", ringing).get_data(as_text=True)
+    hook("/webhooks/twilio/voice/incoming", ringing)                          # Twilio asking twice logs one call
+    s = SessionLocal()
+    call = s.query(Call).filter_by(external_id="CAin1").one()
+    cid = call.id
+    assert (call.direction, call.status, call.person_id, call.number) == ("in", "ringing", pid, "+353861234500")
+    s.close()
+    assert 'timeout="20"' in xml and "callerId" not in xml                    # phones see who is really calling
+    assert f'<Client><Identity>admin</Identity><Parameter name="CallId" value="{cid}"/></Client>' in xml
+    assert "<Number>+8801712345678</Number><Number>+353871112233</Number>" in xml
+
+    info = client.get(f"/calls/{cid}.json").get_json()
+    assert info["direction"] == "in" and info["person"]["name"] == "Cara Kelly" and info["number"] == "+353861234500"
+    # declining in one browser leaves the call ringing elsewhere
+    assert post(client, info["end_url"]).get_json()["status"] == "ringing"
+    assert post(client, info["answered_url"]).get_json()["status"] == "in-progress"
+    done = hook("/webhooks/twilio/voice/status", {"CallSid": "CAin1", "CallStatus": "in-progress",
+                                                  "DialCallStatus": "completed", "DialCallDuration": "65"})
+    assert "<Say>" not in done.get_data(as_text=True)
+    hook("/webhooks/twilio/voice/status", {"CallSid": "CAin1", "CallStatus": "completed", "CallDuration": "80"})
+    s = SessionLocal()
+    call = s.get(Call, cid)
+    assert (call.status, call.duration_seconds) == ("completed", 65) and call.answered_at
+    s.close()
+    log = client.get("/calls").get_data(as_text=True)
+    assert "Incoming · +353861234500" in log and "Answered (1:05)" in log
+    assert "Call from +353861234500: Answered (1:05)" in client.get(f"/people/{pid}").get_data(as_text=True)
+
+
+def test_missed_and_forwarded_incoming_calls(client, twilio):
+    post(client, "/calls/incoming", voice_ring_browser="1", voice_forward_numbers="+8801712345678")
+    # nobody picks up: the caller is told so, and the log says Missed
+    hook("/webhooks/twilio/voice/incoming", {"CallSid": "CAin2", "From": "+14155550100", "To": "+18175550123"})
+    said = hook("/webhooks/twilio/voice/status", {"CallSid": "CAin2", "DialCallStatus": "no-answer"})
+    assert "nobody is available" in said.get_data(as_text=True)
+    # the caller hangs up while it rings: only the end of their own leg is reported
+    hook("/webhooks/twilio/voice/incoming", {"CallSid": "CAin3", "From": "anonymous", "To": "+18175550123"})
+    hook("/webhooks/twilio/voice/status", {"CallSid": "CAin3", "CallStatus": "completed", "CallDuration": "7"})
+    # answered on a forwarded phone: no browser ever said so
+    hook("/webhooks/twilio/voice/incoming", {"CallSid": "CAin4", "From": "+14155550101", "To": "+18175550123"})
+    hook("/webhooks/twilio/voice/status", {"CallSid": "CAin4", "DialCallStatus": "completed", "DialCallDuration": "30"})
+    s = SessionLocal()
+    by_sid = {c.external_id: c for c in s.query(Call).filter(Call.external_id.in_(("CAin2", "CAin3", "CAin4")))}
+    assert [call_svc.outcome_label(by_sid[k]) for k in ("CAin2", "CAin3", "CAin4")] == ["Missed", "Missed", "Answered (0:30)"]
+    assert by_sid["CAin3"].from_number == "anonymous" and by_sid["CAin3"].person_id is None
+    assert by_sid["CAin4"].answered_at is not None and by_sid["CAin4"].user_id is None
+    s.close()
+
+
+def test_incoming_settings_are_checked_and_can_switch_everything_off(client, twilio):
+    r = post(client, "/calls/incoming", voice_ring_browser="1", voice_forward_numbers="+8801712345678, not a number")
+    assert "is not a phone number" in client.get("/calls").get_data(as_text=True) and r.status_code == 302
+    post(client, "/calls/incoming", voice_forward_numbers="")                  # browser off, no phones
+    assert client.get("/calls/token").get_json()["incoming"] is False
+    xml = hook("/webhooks/twilio/voice/incoming", {"CallSid": "CAin5", "From": "+14155550102", "To": "+18175550123"})
+    assert "<Dial" not in xml.get_data(as_text=True) and "nobody is available" in xml.get_data(as_text=True)
+    s = SessionLocal()
+    assert call_svc.outcome_label(s.query(Call).filter_by(external_id="CAin5").one()) == "Missed"
+    s.close()
+    post(client, "/calls/incoming", voice_ring_browser="1", voice_forward_numbers="")

@@ -2,11 +2,11 @@
 from flask import Blueprint, jsonify, redirect, render_template, request, url_for
 from sqlalchemy.orm import selectinload
 
-from app import config
+from app import config, settings as app_settings
 from app.channels import voice
-from app.crm import calls as call_svc, people as people_svc
+from app.crm import audit, calls as call_svc, people as people_svc
 from app.models import Call, Person
-from app.views.common import actor, current_user, db, get_or_404, int_arg, ok, paginate
+from app.views.common import actor, current_user, db, err, form_bool, get_or_404, int_arg, ok, paginate, settings_now
 
 bp = Blueprint("calls", __name__)
 
@@ -24,17 +24,19 @@ def index():
     number = (request.args.get("number") or "").strip() or (call_svc.number_for(person) if person else "") or ""
     return render_template("calls/index.html", page=page, mine=mine, person=person, number=number,
                            ready=voice.configured(), missing=voice.missing(), outcome=call_svc.outcome_label,
-                           caller_id=config.TWILIO_VOICE_FROM, final=call_svc.FINAL)
+                           caller_id=config.TWILIO_VOICE_FROM, final=call_svc.FINAL, s=settings_now(),
+                           incoming_url=config.TRACK_BASE_URL + voice.INCOMING_PATH)
 
 
 @bp.route("/calls/token")
 def token():
-    """A short-lived Twilio access token for this browser (outgoing calls only)."""
+    """A short-lived Twilio access token for this browser: place calls and, when the panel is set to ring,
+    receive them."""
     if not voice.configured():
         return jsonify(error="Calling is not set up yet (see Workspace > Integrations)."), 409
-    me = current_user()
-    identity = f"user_{me.id}" if me is not None else "admin"
-    return jsonify(token=voice.access_token(identity), ttl=voice.TOKEN_TTL_SECONDS)
+    ring = bool(settings_now()["voice_ring_browser"])
+    return jsonify(token=voice.access_token(call_svc.browser_identity(current_user()), incoming=ring),
+                   ttl=voice.TOKEN_TTL_SECONDS, incoming=ring)
 
 
 @bp.route("/calls/people.json")
@@ -73,8 +75,43 @@ def start():
 def status(call_id):
     """How the call stands in the log (the softphone shows Twilio's result: busy, no answer, ...)."""
     call = get_or_404(Call, call_id)
-    return jsonify(id=call.id, status=call.status, outcome=call_svc.outcome_label(call), error=call.error,
-                   final=call.status in call_svc.FINAL)
+    who = call.person
+    return jsonify(id=call.id, direction=call.direction, number=call.number, status=call.status,
+                   outcome=call_svc.outcome_label(call), error=call.error, final=call.status in call_svc.FINAL,
+                   person={"id": who.id, "name": who.display_name} if who is not None else None,
+                   answered_url=url_for("calls.answered", call_id=call.id),
+                   end_url=url_for("calls.end", call_id=call.id))
+
+
+@bp.route("/calls/<int:call_id>/answered", methods=["POST"])
+def answered(call_id):
+    """This browser picked up an incoming call."""
+    sess = db()
+    call = get_or_404(Call, call_id)
+    call_svc.answered_in_browser(sess, call, current_user())
+    sess.commit()
+    return jsonify(id=call.id, status=call.status)
+
+
+@bp.route("/calls/incoming", methods=["POST"])
+def incoming():
+    """Who gets rung when someone calls our number."""
+    sess = db()
+    numbers, bad = call_svc.forward_numbers(request.form.get("voice_forward_numbers"))
+    if bad:
+        err(f"Not saved: {', '.join(bad)} is not a phone number. Write numbers in international format, "
+            "e.g. +880 1712 345678.")
+        return redirect(url_for("calls.index"))
+    if len(numbers) > voice.MAX_RING_TARGETS:
+        err(f"At most {voice.MAX_RING_TARGETS} phones can ring at once.")
+        return redirect(url_for("calls.index"))
+    values = {"voice_ring_browser": form_bool("voice_ring_browser"), "voice_forward_numbers": ", ".join(numbers),
+              "voice_ring_seconds": min(max(int_arg("voice_ring_seconds", 25, request.form), 5), 60)}
+    app_settings.save_many(sess, values)
+    audit.record(sess, actor(), "update", "settings", "incoming_calls", values)
+    sess.commit()
+    ok("Incoming call settings saved.")
+    return redirect(url_for("calls.index"))
 
 
 @bp.route("/calls/<int:call_id>/end", methods=["POST"])

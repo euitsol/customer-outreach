@@ -33,6 +33,10 @@ DEFAULTS = {
     "footer_enabled": True,
     "footer_text": "Don't want further emails from us?",
     "footer_address": "",
+    # ---- incoming phone calls (Calls page)
+    "voice_ring_browser": True,       # ring every open panel tab
+    "voice_forward_numbers": "",      # also ring these phones (E.164, comma separated)
+    "voice_ring_seconds": 25,         # how long everything rings before the caller is told nobody is free
     # ---- warm-up (Workspace > Warm-up)
     "warmup_min_per_day": 2,          # warm-up emails per mailbox per day: a random number in this range
     "warmup_max_per_day": 6,
@@ -52,11 +56,11 @@ DEFAULTS = {
     "brake_step_days": 3,             # how many days of growth one slow-down takes back
 }
 
-INT_KEYS = {"min_delay", "max_delay", "daily_limit", "poll_interval", "lookup_daily_limit", "retry_max", "retry_backoff",
+INT_KEYS = {"voice_ring_seconds", "min_delay", "max_delay", "daily_limit", "poll_interval", "lookup_daily_limit", "retry_max", "retry_backoff",
             "warmup_min_per_day", "warmup_max_per_day", "warmup_reply_pct", "warmup_max_thread", "warmup_multi_pct",
             "warmup_max_recipients", "ramp_start_limit",
             "ramp_increase", "ramp_target", "brake_bounce_pct", "brake_unsub_pct", "brake_min_sent", "brake_step_days"}
-BOOL_KEYS = {"sending_paused", "window_enabled", "weekdays_only", "track_opens",
+BOOL_KEYS = {"voice_ring_browser", "sending_paused", "window_enabled", "weekdays_only", "track_opens",
              "track_clicks", "footer_enabled", "lookup_paid", "warmup_weekdays_only"}
 
 

@@ -9,7 +9,6 @@
   const number = el("number"), status = el("status"), who = el("who"), people = el("people");
   const callBtn = el("call"), hangupBtn = el("hangup"), muteBtn = el("mute"), noteForm = el("note");
 
-  let device = null;       // Twilio.Device, created on the first call
   let call = null;         // the live Twilio call
   let row = null;          // what the server logged: {id, to, person, end_url, note_url}
   let personId = root.dataset.personId || "";
@@ -25,47 +24,10 @@
     return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
   }
 
-  async function request(url, fields) {
-    const opts = { headers: { "X-Requested-With": "fetch" }, credentials: "same-origin" };
-    if (fields) {
-      opts.method = "POST";
-      opts.headers["X-CSRF-Token"] = csrf();
-      opts.body = new URLSearchParams(fields);
-    }
-    const resp = await fetch(url, opts);
-    let data = {};
-    try { data = await resp.json(); } catch (e) { /* not JSON: handled below */ }
-    if (!resp.ok) throw new Error(data.error || (resp.status === 401 ? "You are signed out. Reload the page and sign in." : "The server did not answer (" + resp.status + ")."));
-    return data;
-  }
-
-  /* Twilio and browser errors, in words a caller can act on. */
-  function explain(err) {
-    const code = err && err.code, name = err && err.name, text = (err && err.message) || String(err);
-    if (name === "NotAllowedError" || code === 31401 || code === 31402 || /permission|denied/i.test(text))
-      return "The browser blocked the microphone. Allow microphone access for this site and try again.";
-    if (name === "NotFoundError" || /Requested device not found/i.test(text)) return "No microphone was found on this computer.";
-    if (code === 20101 || code === 20104 || code === 31204 || code === 31205) return "The calling session expired. Reload the page and try again.";
-    if (code === 31009 || code === 31000 || code === 53000) return "Lost the connection to Twilio. Check your internet connection.";
-    if (code === 31002 || code === 31003) return "Twilio could not connect the call. Check the number and try again.";
-    if (code === 13224 || code === 13223) return "Twilio says this number is not valid.";
-    if (code === 13227 || code === 21215) return "Calls to this country are not enabled in your Twilio account (Voice > Geo permissions).";
-    if (code === 21219) return "A Twilio trial account can only call verified numbers.";
-    return text;
-  }
-
-  async function getDevice() {
-    if (device) return device;
-    if (!window.Twilio || !window.Twilio.Device) throw new Error("The calling component did not load. Reload the page.");
-    if (!window.isSecureContext) throw new Error("Calls need a secure (https) address; this page is not served over https.");
-    const t = await request(root.dataset.tokenUrl);
-    device = new window.Twilio.Device(t.token, { closeProtection: true });
-    device.on("tokenWillExpire", async () => {
-      try { device.updateToken((await request(root.dataset.tokenUrl)).token); } catch (e) { /* the next call asks again */ }
-    });
-    device.on("error", e => { if (!call) say(explain(e), "bad"); });
-    return device;
-  }
+  /* the Twilio device, server requests and error wording are shared with phone.js (incoming calls) */
+  const phone = window.crmPhone;
+  if (!phone) { say("The calling component did not load. Reload the page.", "bad"); return; }
+  const request = phone.request, explain = phone.explain, getDevice = phone.device;
 
   function inCall(on) {
     callBtn.hidden = on;
@@ -110,6 +72,7 @@
 
   async function start() {
     if (call || !finished) return;
+    if (phone.busy()) { say("Finish the call you are on first.", "bad"); return; }
     const value = number.value.trim();
     if (!value) { say("Enter a phone number first.", "bad"); number.focus(); return; }
     finished = false; answeredAt = 0; row = null;
@@ -150,7 +113,6 @@
   callBtn.addEventListener("click", start);
   hangupBtn.addEventListener("click", () => {
     if (call) call.disconnect();
-    else if (device) device.disconnectAll();
     finish();
   });
   muteBtn.addEventListener("click", () => {
