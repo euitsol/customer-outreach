@@ -32,6 +32,7 @@ MODULES = {
     "tasks": ("work", "tasks.index", ("tasks",)),
     "people": ("crm", "people.index", ("people",)),
     "companies": ("crm", "companies.index", ("companies",)),
+    "websites": ("crm", "websites.index", ("websites",)),
     "deals": ("crm", "deals.index", ("deals",)),
     "campaigns": ("outreach", "campaigns.index", ("campaigns",)),
     "enrollments": ("outreach", "enrollments.index", ("enrollments",)),

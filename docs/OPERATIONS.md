@@ -195,3 +195,15 @@ The schema and indexes are designed to stay fast into the hundreds of thousands 
 VPS (not load-tested yet; the tests cover correctness, not volume). When you outgrow it see
 [DATABASE.md](DATABASE.md#scalability-notes): partition `events` / `audit_log`, run several workers
 with `SKIP LOCKED`, add read replicas for reporting.
+
+## Website checks (`site_checker` container)
+
+Built from `Dockerfile.checker` (the app plus headless Chromium). `docker compose up -d --build` starts it.
+
+* `PAGESPEED_API_KEY` in `.env`: free key from Google Cloud (enable "PageSpeed Insights API"). Without it,
+  speed checks are skipped and caught up automatically once the key is added.
+* `SITE_CHECK_THREADS` (default 2): checks at once. The container is limited to 2 GB of memory.
+* It only gets the settings it needs, not the whole `.env`, because it opens strangers' websites. It refuses
+  private and internal addresses, including through redirects. Chromium runs as an unprivileged user without
+  its own sandbox, so keep the image rebuilt for browser updates.
+* Logs: `docker compose logs -f site_checker`.

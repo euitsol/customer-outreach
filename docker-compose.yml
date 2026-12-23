@@ -70,5 +70,26 @@ services:
       db:
         condition: service_healthy
 
+  # Website checks (Websites page): its own image because it carries a headless browser. It opens
+  # strangers' websites, so it is given only the settings it needs, not the whole .env.
+  site_checker:
+    build:
+      context: .
+      dockerfile: Dockerfile.checker
+    restart: unless-stopped
+    command: python -m app.site_checker
+    shm_size: 512mb
+    mem_limit: 2g
+    environment:
+      PYTHONUNBUFFERED: "1"
+      DATABASE_URL: ${DATABASE_URL}
+      PAGESPEED_API_KEY: ${PAGESPEED_API_KEY:-}
+      SITE_CHECK_THREADS: ${SITE_CHECK_THREADS:-2}
+      TRACK_BASE_URL: ${TRACK_BASE_URL:-}
+      TIMEZONE: ${TIMEZONE:-Europe/Dublin}
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   pgdata:

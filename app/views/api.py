@@ -177,6 +177,27 @@ def companies_update(sess, cid):
     return actions.update_company(sess, g.api_actor, cid, body())
 
 
+# ------------------------------------------------------------------ website checks
+
+@bp.route("/websites", methods=["GET"])
+@endpoint()
+def websites_list(sess):
+    return actions.list_website_checks(sess, arg("q"), arg("problem"), arg("slow_below"), arg("state"), arg("sort", "opportunity"),
+                                       arg("limit", 25), arg("offset", 0))
+
+
+@bp.route("/websites/<int:cid>", methods=["GET"])
+@endpoint()
+def websites_get(sess, cid):
+    return actions.get_website_report(sess, cid)
+
+
+@bp.route("/websites/<int:cid>/check", methods=["POST"])
+@endpoint("write")
+def websites_check(sess, cid):
+    return actions.run_website_check(sess, g.api_actor, cid, body().get("kinds")), 202
+
+
 # ------------------------------------------------------------------ deals
 
 @bp.route("/pipelines")

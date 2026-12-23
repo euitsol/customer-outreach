@@ -16,6 +16,7 @@
         {% if c.owner %}<span>{{ icon('person') }}{{ c.owner.label }}</span>{% endif %}
       </div></div></div>
   <div class="page-actions">
+    {% if c.website or c.domain %}<a class="btn" href="{{ url_for('websites.detail', company_id=c.id) }}">{{ icon('search') }} Website check</a>{% endif %}
     <a class="btn" href="{{ url_for('people.new', company=c.id) }}">{{ icon('person') }} Add person</a>
     <a class="btn" href="{{ url_for('deals.new', company_id=c.id) }}">{{ icon('deal') }} New deal</a>
     <form method="post" action="{{ url_for('companies.delete', company_id=c.id) }}">{{ csrf_field() }}<button class="btn btn-danger" data-confirm="Delete {{ c.name }}? Its people are kept; its deals lose the company link.">{{ icon('trash') }}</button></form>

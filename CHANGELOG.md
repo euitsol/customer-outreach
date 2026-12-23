@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Websites page: speed (Google PageSpeed), SEO, technical, security and on-screen (headless browser) checks of
+  company websites, automatic daily checking, confirmed findings with proof, public report links with follow-up
+  tasks, draft campaigns, call tasks, MCP and REST tools. New `site_checker` container; migration 0008.
+
+## Unreleased
+
 ### Changed
 - **WhatsApp now runs on Twilio** instead of the Meta Cloud API: `TWILIO_*` settings replace `WHATSAPP_*`,
   webhooks are `/webhooks/twilio/whatsapp` (incoming) and `/webhooks/twilio/status` (delivery), templates are

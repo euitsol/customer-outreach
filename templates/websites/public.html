@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Website review for {{ c.name }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}?v=11">
+</head>
+<body>
+<main class="report-page">
+  <h1>Website review for {{ c.name }}</h1>
+  <p class="muted">{{ profile.url }} · tested {{ profile.checked_at|day }}</p>
+
+  <div class="grid g3 mb2">
+    {% for label, v in (('Speed on phones', profile.speed_mobile), ('Speed on computers', profile.speed_desktop), ('Search basics', profile.seo), ('Technical', profile.technical), ('Security & email', profile.security), ('On screen', profile.browser)) %}
+      {% if v is not none %}<div class="card stat"><div class="label">{{ label }}</div><div class="value">{{ v }}<small>/100</small></div></div>{% endif %}
+    {% endfor %}
+  </div>
+
+  <div class="card card-pad mb2">
+    <h2>What we found</h2>
+    {% if findings %}
+      <ol>{% for f in findings %}<li><b>{{ f.finding[0]|upper }}{{ f.finding[1:] }}.</b> {{ f.impact|capitalize }}.</li>{% endfor %}</ol>
+    {% else %}<p>No open problems from our latest test.</p>{% endif %}
+  </div>
+
+  {% if shots %}<div class="card card-pad mb2 shots">
+    {% for s in shots %}<figure class="shot {{ s.screen }}"><img src="{{ url_for('websites.public_screenshot', token=token, shot_id=s.id) }}" alt="{{ s.screen }} view of the website"><figcaption class="sub">{{ 'Phone' if s.screen == 'mobile' else 'Computer' }}</figcaption></figure>{% endfor %}
+  </div>{% endif %}
+
+  {% if cta %}<p class="center"><a class="btn btn-primary" href="{{ cta }}" rel="noopener">Book a free consultation</a></p>{% endif %}
+  <p class="sub center">Automated tests of your public website. Results can change when the site changes.<br>EUITSols, European IT Solutions</p>
+</main>
+</body>
+</html>

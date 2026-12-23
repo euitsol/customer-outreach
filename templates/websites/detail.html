@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, csrf_field, stat %}
+{% block title %}{{ c.name }} website{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{{ url_for('websites.index') }}">Websites</a> / {{ c.name }}</div>
+<div class="page-head">
+  <div><h1>{{ c.name }}</h1><div class="sub">{% if profile and profile.url %}<a href="{{ profile.url }}" target="_blank" rel="noopener noreferrer">{{ profile.url }}</a>{% else %}{{ c.website or 'No website' }}{% endif %} · <a href="{{ url_for('companies.detail', company_id=c.id) }}">company record</a></div></div>
+  <div class="page-actions">
+    <form method="post" action="{{ url_for('websites.check', company_id=c.id) }}">{{ csrf_field() }}
+      {% if skip %}<input type="hidden" name="force" value="1">{% endif %}
+      <button class="btn btn-primary">{{ icon('refresh') }} {{ 'Check anyway' if skip else 'Check now' }}</button></form>
+  </div>
+</div>
+{% if skip %}<div class="banner">Automatic checks skip this one: {{ skip }}</div>{% endif %}
+{% if queued %}<div class="banner">Waiting: {% for q in queued %}{{ q.kind }} ({{ 'running' if q.status == 'running' else 'second look ' ~ (q.not_before|ago) if q.source == 'confirm' else 'queued' }}){{ ', ' if not loop.last }}{% endfor %}. Reload to see the result.</div>{% endif %}
+
+<div class="grid g5 mb2">
+  {% for label, v in (('Mobile speed', profile.speed_mobile if profile), ('Desktop speed', profile.speed_desktop if profile), ('SEO', profile.seo if profile), ('Technical', profile.technical if profile), ('Security & email', profile.security if profile)) %}
+    {{ stat(label, v if v is not none and v != '' else '-', 'out of 100', 'bad' if v is number and v < 50 else 'good' if v is number and v >= 90 else '') }}
+  {% endfor %}
+</div>
+
+<div class="card mb2">
+  <div class="card-head"><h2>Problems found</h2></div>
+  {% if findings %}
+  <div class="table-wrap"><table class="tbl">
+    <thead><tr><th>Problem</th><th>Proof</th><th>Status</th><th>Checked</th></tr></thead>
+    <tbody>
+    {% for f in findings %}
+      <tr><td><b>{{ f.short|capitalize }}</b><div class="sub">{{ f.impact|capitalize }}.</div></td>
+        <td class="evidence">{{ f.evidence }}</td>
+        <td>{% if f.confirmed %}<span class="score bad">Confirmed</span>{% elif f.level == 'judgement' %}<span class="score mid">Check by eye</span>{% else %}<span class="score mid">Seen once</span>{% endif %}</td>
+        <td class="nowrap">{{ f.checked_at|ago }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty"><h3>No problems recorded</h3><p>Either nothing was found or the website has not been checked yet.</p></div>{% endif %}
+</div>
+
+{% if shots %}
+<div class="card mb2"><div class="card-head"><h2>Screenshots</h2></div>
+  <div class="card-body shots">
+    {% for s in shots %}<figure class="shot {{ s.screen }}"><img src="{{ url_for('websites.screenshot', shot_id=s.id) }}" alt="{{ s.screen }} view of the website"><figcaption class="sub">{{ 'Phone' if s.screen == 'mobile' else 'Computer' }}, {{ s.created_at|dt }}</figcaption></figure>{% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<div class="grid g2">
+  <div class="card">
+    <div class="card-head"><h2>Checks</h2></div>
+    <div class="table-wrap"><table class="tbl tbl-compact">
+      <thead><tr><th>Check</th><th>Result</th><th>When</th><th></th></tr></thead>
+      <tbody>
+      {% for key, label in kinds %}{% set ch = newest.get(key) %}
+        <tr><td>{{ label }}</td>
+          <td>{% if not ch %}<span class="faint">Not checked</span>{% elif ch.status == 'done' %}{{ ch.score }}/100{% else %}<span class="sub">{{ "Couldn't check" if ch.status == 'unknown' else 'Failed' }}: {{ ch.error }}</span>{% endif %}</td>
+          <td class="nowrap">{{ ch.finished_at|ago if ch else '' }}</td>
+          <td class="right"><form method="post" action="{{ url_for('websites.check', company_id=c.id) }}">{{ csrf_field() }}<input type="hidden" name="kind" value="{{ key }}">{% if skip %}<input type="hidden" name="force" value="1">{% endif %}<button class="btn btn-sm">Run</button></form></td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>Use it</h2></div>
+    <div class="card-body stack">
+      {% if values %}<p>Email text: <b>{{ values.finding_short|capitalize }}</b>. "{{ values.site_finding }}; {{ values.customer_impact }}."</p>{% else %}<p class="muted">Email text appears once a problem is confirmed.</p>{% endif %}
+      <form method="post" action="{{ url_for('websites.fields', company_id=c.id) }}">{{ csrf_field() }}<button class="btn">Use in emails</button></form>
+      {% if share_url %}<p>Report link for the customer:<br><a href="{{ share_url }}" target="_blank" rel="noopener">{{ share_url }}</a><br><span class="sub">Opened {{ profile.views }} time(s){% if profile.last_viewed_at %}, last {{ profile.last_viewed_at|ago }}{% endif %}</span></p>
+      {% else %}<form method="post" action="{{ url_for('websites.share', company_id=c.id) }}">{{ csrf_field() }}<button class="btn">Create report link</button></form>{% endif %}
+      <form method="post" action="{{ url_for('websites.actions') }}">{{ csrf_field() }}<input type="hidden" name="ids" value="{{ c.id }}"><input type="hidden" name="next" value="{{ request.path }}"><button class="btn" name="action" value="tasks">Create call task</button></form>
+    </div>
+  </div>
+</div>
+{% endblock %}

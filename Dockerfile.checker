@@ -1,0 +1,10 @@
+FROM python:3.12-slim
+WORKDIR /app
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt playwright==1.55.0 \
+    && playwright install --with-deps chromium \
+    && useradd --create-home checker
+COPY . .
+USER checker
+CMD ["python", "-m", "app.site_checker"]

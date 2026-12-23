@@ -1,7 +1,7 @@
 # Guide for AI assistants working on this repo
 
-Outreach CRM: Flask + SQLAlchemy 2 + Postgres 16 (SQLite in tests), server-rendered Jinja, five
-containers (web, worker, reply_checker, mcp, db). People-centric CRM + cold-email sequences + shared
+Outreach CRM: Flask + SQLAlchemy 2 + Postgres 16 (SQLite in tests), server-rendered Jinja, six
+containers (web, worker, reply_checker, mcp, site_checker, db). People-centric CRM + cold-email sequences + shared
 email/WhatsApp inbox + REST API + MCP server for Claude.
 
 Read first, in this order: `docs/ARCHITECTURE.md` (code map, flows), `docs/DATABASE.md` (schema,
@@ -31,6 +31,7 @@ outside tests (any SQLite URL works for experiments).
 | Companies / deals / tasks & notes / inbox & sending / custom fields | `app/crm/{companies,deals,activities,conversations,custom_fields}.py` |
 | Shared use cases for REST + MCP | `app/crm/actions.py` (raise `ValueError` / `actions.NotFound` / `PermissionError`) |
 | Campaign logic (enroll, schedule, queue, unsubscribe, suppression) | `app/services.py` |
+| Website checks: checkers / queue, scores, drafts / page / process | `app/sitecheck/` / `app/crm/sitechecks.py` / `app/views/websites.py` / `app/site_checker.py` |
 | Email report (per mailbox / campaign / day) | `app/reports.py`, page `app/views/reports.py` |
 | Sending one campaign email | `app/sender.py`, `app/mailer.py`, loop in `app/worker.py` |
 | IMAP replies / bounces | `app/reply_checker.py` |

@@ -377,6 +377,32 @@ async def set_campaign_status(campaign_id: int, status: str, ctx: Context) -> di
     return await run(ctx, "send", actions.set_campaign_state, campaign_id, status)
 
 
+# ---------------------------------------------------------------------- website checks
+
+@server.tool(annotations=READ)
+async def list_website_checks(ctx: Context, query: str | None = None, problem: str | None = None,
+                              slow_below: int | None = None, state: str | None = None, sort: str = "opportunity",
+                              limit: int = 25, offset: int = 0) -> dict:
+    """Company websites with their check scores, best opportunities first. problem: a finding code such as
+    slow_mobile, no_dmarc, broken_links. slow_below: mobile speed score under this. state: ok | unknown | pending |
+    excluded. sort: opportunity | mobile | desktop | seo | technical | security | views | recent."""
+    return await run(ctx, "read", actions.list_website_checks, query, problem, slow_below, state, sort, limit, offset)
+
+
+@server.tool(annotations=READ)
+async def get_website_report(company_id: int, ctx: Context) -> dict:
+    """One company's website report: problems with proof, scores and the email fields. Only confirmed problems
+    may be quoted to the company."""
+    return await run(ctx, "read", actions.get_website_report, company_id)
+
+
+@server.tool(annotations=WRITE)
+async def run_website_check(company_id: int, ctx: Context, kinds: list[str] | None = None) -> dict:
+    """Queue a check of a company's website (nothing is sent to the company). kinds: any of speed, seo,
+    technical, security, browser; omit for all. Results appear within a few minutes."""
+    return await run(ctx, "write", actions.run_website_check, company_id, kinds)
+
+
 # ---------------------------------------------------------------------- inbox
 
 @server.tool(annotations=READ)

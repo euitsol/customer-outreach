@@ -54,6 +54,9 @@ TWILIO_API_KEY_SID = os.environ.get("TWILIO_API_KEY_SID", "")               # SK
 TWILIO_API_KEY_SECRET = os.environ.get("TWILIO_API_KEY_SECRET", "")
 TWILIO_TWIML_APP_SID = os.environ.get("TWILIO_TWIML_APP_SID", "")           # AP...
 
+# --- Website checks. Speed scores need a free Google API key (PageSpeed Insights API).
+PAGESPEED_API_KEY = os.environ.get("PAGESPEED_API_KEY", "")
+
 # --- MCP server (Claude). The HTTP transport requires an API key created in Settings > API keys.
 MCP_HOST = os.environ.get("MCP_HOST", "0.0.0.0")
 MCP_PORT = int(os.environ.get("MCP_PORT", 8092))

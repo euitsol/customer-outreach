@@ -811,3 +811,71 @@ class Template(Base):
     meta = Column(JSONDict)                             # e.g. WhatsApp template name / language
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+# ====================================================================== website checks
+
+class SiteProfile(Base):
+    """One row per company website: the latest result of each kind of check, for lists and ranking."""
+    __tablename__ = "site_profiles"
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), primary_key=True)
+    url = Column(String(500))
+    state = Column(String(20), nullable=False, default="pending")     # pending | ok | unknown | excluded
+    note = Column(String(300))                                        # why it is unknown / excluded
+    speed_mobile = Column(Integer)                                    # Google PageSpeed scores, 0-100
+    speed_desktop = Column(Integer)
+    seo = Column(Integer)
+    technical = Column(Integer)
+    security = Column(Integer)
+    browser = Column(Integer)
+    issue_count = Column(Integer, nullable=False, default=0)          # confirmed problems
+    opportunity = Column(Integer, nullable=False, default=0)          # 0-100, who to contact first
+    finding_codes = Column(JSONList, nullable=False, default=list)    # confirmed problem codes
+    checked_at = Column(DateTime)
+    share_token = Column(String(64), unique=True)                     # public report link, made on demand
+    views = Column(Integer, nullable=False, default=0)                # opens of the public report
+    last_viewed_at = Column(DateTime)
+    created_at = _created()
+    updated_at = _updated()
+
+    company = relationship("Company")
+
+    __table_args__ = (Index("ix_site_profiles_opportunity", "opportunity"),)
+
+
+class SiteCheck(Base):
+    """One run of one kind of check on a company website. Queued rows are the work queue."""
+    __tablename__ = "site_checks"
+    id = Column(Integer, primary_key=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False)
+    kind = Column(String(20), nullable=False)                         # speed | seo | technical | security | browser
+    status = Column(String(20), nullable=False, default="queued")     # queued | running | done | unknown | failed
+    source = Column(String(20), nullable=False, default="auto")       # manual | auto | confirm
+    url = Column(String(500), nullable=False)
+    final_url = Column(String(500))
+    score = Column(Integer)
+    metrics = Column(JSONDict, nullable=False, default=dict)
+    findings = Column(JSONList, nullable=False, default=list)         # [{code, confirmed, evidence, ...}]
+    error = Column(String(500))
+    not_before = Column(DateTime)                                     # confirmation runs wait until then
+    requested_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    created_at = _created()
+    started_at = Column(DateTime)
+    finished_at = Column(DateTime)
+
+    screenshots = relationship("SiteScreenshot", cascade="all, delete-orphan", passive_deletes=True,
+                               order_by="SiteScreenshot.id")
+
+    __table_args__ = (Index("ix_site_checks_queue", "status", "id"),
+                      Index("ix_site_checks_company_kind", "company_id", "kind"))
+
+
+class SiteScreenshot(Base):
+    """A picture taken during a check; only the latest per company, kind and screen is kept."""
+    __tablename__ = "site_screenshots"
+    id = Column(Integer, primary_key=True)
+    check_id = Column(Integer, ForeignKey("site_checks.id", ondelete="CASCADE"), nullable=False, index=True)
+    screen = Column(String(20), nullable=False)                       # mobile | desktop
+    content_type = Column(String(50), nullable=False)
+    data = deferred(Column(LargeBinary, nullable=False))
+    created_at = _created()

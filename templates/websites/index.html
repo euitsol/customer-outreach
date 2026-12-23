@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, csrf_field, pager, stat %}
+{% block title %}Websites{% endblock %}
+{% macro score(v) -%}
+{% if v is none %}<span class="faint">-</span>{% else %}<span class="score {{ 'bad' if v < 50 else 'mid' if v < 90 else 'good' }}">{{ v }}</span>{% endif %}
+{%- endmacro %}
+{% block content %}
+{% set args = request.args %}
+<div class="page-head">
+  <div><h1>Websites</h1><div class="sub">Speed, SEO, technical and security checks of your companies' websites</div></div>
+  <div class="page-actions">
+    <form method="post" action="{{ url_for('websites.check_unchecked') }}" class="row">{{ csrf_field() }}
+      <input class="input-sm inline-num" type="number" name="count" value="25" min="1" max="500" aria-label="How many">
+      <button class="btn btn-primary">{{ icon('refresh') }} Check unchecked</button></form>
+  </div>
+</div>
+
+{% if not summary.speed_ready %}<div class="banner">Speed scores are off: add <code>PAGESPEED_API_KEY</code> to <code>.env</code> (free from Google Cloud). The other checks work without it.</div>{% endif %}
+
+<div class="grid g4 mb2">
+  {{ stat('Companies with a website', summary.websites) }}
+  {{ stat('Checked', summary.checked) }}
+  {{ stat('With problems', summary.with_problems, None, 'warn' if summary.with_problems else '') }}
+  {{ stat('Waiting in queue', summary.queued) }}
+</div>
+
+<div class="card mb2">
+  <form class="filters" method="get" data-autosubmit>
+    <label class="field search"><span class="lbl">Search</span><input type="search" name="q" value="{{ args.get('q','') }}" placeholder="Company or address"></label>
+    <label class="field"><span class="lbl">Problem</span><select name="problem"><option value="">Any</option>
+      {% for code, p in catalog.items() %}<option value="{{ code }}" {{ 'selected' if args.get('problem') == code }}>{{ p.short|capitalize }}</option>{% endfor %}</select></label>
+    <label class="field"><span class="lbl">Mobile speed below</span><select name="slow"><option value="">Any</option>
+      {% for v in (50, 70, 90) %}<option value="{{ v }}" {{ 'selected' if args.get('slow') == v|string }}>{{ v }}</option>{% endfor %}</select></label>
+    <label class="field"><span class="lbl">State</span><select name="state"><option value="">All</option>
+      {% for k, l in (('ok','Checked'), ('unknown',"Couldn't check"), ('pending','Waiting'), ('excluded','Excluded')) %}<option value="{{ k }}" {{ 'selected' if args.get('state') == k }}>{{ l }}</option>{% endfor %}</select></label>
+    <label class="field"><span class="lbl">Sort by</span><select name="sort">
+      {% for k, l in (('opportunity','Best opportunity'), ('mobile','Slowest on phones'), ('desktop','Slowest on computers'), ('seo','Worst SEO'), ('technical','Worst technical'), ('security','Worst security'), ('views','Report opened'), ('recent','Recently checked')) %}<option value="{{ k }}" {{ 'selected' if sort == k }}>{{ l }}</option>{% endfor %}</select></label>
+    <button class="btn btn-primary">Apply</button><a class="btn btn-ghost" href="{{ url_for('websites.index') }}">Reset</a>
+  </form>
+  {% if page.items %}
+  <form method="post" action="{{ url_for('websites.actions') }}">{{ csrf_field() }}
+    <input type="hidden" name="next" value="{{ request.full_path }}">
+    <div class="results-bar">
+      <span>With ticked:</span>
+      <button class="btn btn-sm" name="action" value="check">Check again</button>
+      <button class="btn btn-sm" name="action" value="tasks">Create call tasks</button>
+      <input class="input-sm" name="campaign_name" placeholder="New campaign name" aria-label="New campaign name">
+      <button class="btn btn-sm" name="action" value="campaign">Draft campaign</button>
+    </div>
+    <div class="table-wrap"><table class="tbl tbl-compact">
+      <thead><tr><th style="width:34px"><input type="checkbox" aria-label="Tick all" onclick="this.closest('table').querySelectorAll('input[name=ids]').forEach(b => b.checked = this.checked)"></th>
+        <th>Company</th><th class="num">Opportunity</th><th class="num">Mobile</th><th class="num">Desktop</th><th class="num">SEO</th><th class="num">Technical</th><th class="num">Security</th><th class="num">On screen</th><th>Problems</th><th>Checked</th></tr></thead>
+      <tbody>
+      {% for p, c in page.items %}
+        <tr><td><input type="checkbox" name="ids" value="{{ c.id }}" aria-label="Tick {{ c.name }}"></td>
+          <td><a class="primary" href="{{ url_for('websites.detail', company_id=c.id) }}">{{ c.name }}</a><div class="sub">{{ p.url }}</div></td>
+          <td class="num"><b>{{ p.opportunity }}</b>{% if p.views %}<div class="sub">report opened</div>{% endif %}</td>
+          <td class="num">{{ score(p.speed_mobile) }}</td><td class="num">{{ score(p.speed_desktop) }}</td>
+          <td class="num">{{ score(p.seo) }}</td><td class="num">{{ score(p.technical) }}</td><td class="num">{{ score(p.security) }}</td><td class="num">{{ score(p.browser) }}</td>
+          <td>{% if p.state == 'ok' %}{% if p.issue_count %}{{ catalog[p.finding_codes[0]].short|capitalize if p.finding_codes and p.finding_codes[0] in catalog }}{% if p.issue_count > 1 %} <span class="sub">+{{ p.issue_count - 1 }}</span>{% endif %}{% else %}<span class="faint">None confirmed</span>{% endif %}{% else %}<span class="sub">{{ p.note or 'Waiting' }}</span>{% endif %}</td>
+          <td class="nowrap">{{ p.checked_at|ago }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </form>
+  {{ pager(page, args, url_for('websites.index')) }}
+  {% else %}<div class="empty"><h3>No websites here yet</h3><p>Press <b>Check unchecked</b>, or open a company and check its website.</p></div>{% endif %}
+</div>
+
+<div class="card">
+  <div class="card-head"><h2>Automatic checking</h2></div>
+  <form class="card-body" method="post" action="{{ url_for('websites.save_settings') }}">{{ csrf_field() }}
+    <div class="form-grid">
+      <label class="check full"><input type="checkbox" name="site_auto_enabled" value="1" {{ 'checked' if settings.site_auto_enabled }}> <span>Check websites automatically when they have not been checked yet</span></label>
+      <label class="field"><span class="lbl">Websites per day</span><input type="number" name="site_daily_limit" min="0" value="{{ settings.site_daily_limit }}"></label>
+      <label class="field"><span class="lbl">Check again after (days)</span><input type="number" name="site_recheck_days" min="1" value="{{ settings.site_recheck_days }}"></label>
+      <label class="field full"><span class="lbl">Button link on shared reports</span><input type="text" name="site_cta_url" value="{{ settings.site_cta_url }}"></label>
+      <label class="check full"><input type="checkbox" name="site_fill_fields" value="1" {{ 'checked' if settings.site_fill_fields }}> <span>Fill <code>finding_short</code>, <code>site_finding</code> and <code>customer_impact</code> on companies automatically. Emails that use these fields will quote the findings, so compare some results by hand first.</span></label>
+    </div>
+    <div class="form-actions"><button class="btn btn-primary">Save</button></div>
+  </form>
+</div>
+{% endblock %}

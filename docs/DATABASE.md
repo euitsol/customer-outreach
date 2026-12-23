@@ -133,3 +133,13 @@ migrated database and a fresh one diverge).
 gunzip -c backups/pre-deploy-XXXX.sql.gz | docker compose exec -T db psql -U mailcampaign mailcampaign
 ```
 (into an empty database).
+
+## Website checks (migration 0008)
+
+* `site_profiles` (one per company): latest scores, confirmed problem codes, opportunity score, report token
+  and views.
+* `site_checks`: one row per run of one kind (speed, seo, technical, security, browser). `queued` rows are the
+  work queue; `not_before` delays the second look that confirms measurements.
+* `site_screenshots`: only the latest picture per company, kind and screen.
+
+All three are deleted with their company.

@@ -37,6 +37,12 @@ DEFAULTS = {
     "voice_ring_browser": True,       # ring every open panel tab
     "voice_forward_numbers": "",      # also ring these phones (E.164, comma separated)
     "voice_ring_seconds": 25,         # how long everything rings before the caller is told nobody is free
+    # ---- website checks (Websites page)
+    "site_auto_enabled": True,        # check websites that have not been checked yet
+    "site_daily_limit": 30,           # websites checked automatically per day
+    "site_recheck_days": 90,          # check a website again after this many days
+    "site_fill_fields": False,        # write findings into company fields used by email templates
+    "site_cta_url": "https://euitsols.com/contact",   # button on the shared report
     # ---- warm-up (Workspace > Warm-up)
     "warmup_min_per_day": 2,          # warm-up emails per mailbox per day: a random number in this range
     "warmup_max_per_day": 6,
@@ -59,9 +65,11 @@ DEFAULTS = {
 INT_KEYS = {"voice_ring_seconds", "min_delay", "max_delay", "daily_limit", "poll_interval", "lookup_daily_limit", "retry_max", "retry_backoff",
             "warmup_min_per_day", "warmup_max_per_day", "warmup_reply_pct", "warmup_max_thread", "warmup_multi_pct",
             "warmup_max_recipients", "ramp_start_limit",
-            "ramp_increase", "ramp_target", "brake_bounce_pct", "brake_unsub_pct", "brake_min_sent", "brake_step_days"}
+            "ramp_increase", "ramp_target", "brake_bounce_pct", "brake_unsub_pct", "brake_min_sent", "brake_step_days",
+            "site_daily_limit", "site_recheck_days"}
 BOOL_KEYS = {"voice_ring_browser", "sending_paused", "window_enabled", "weekdays_only", "track_opens",
-             "track_clicks", "footer_enabled", "lookup_paid", "warmup_weekdays_only"}
+             "track_clicks", "footer_enabled", "lookup_paid", "warmup_weekdays_only",
+             "site_auto_enabled", "site_fill_fields"}
 
 
 def _cast(key, raw):

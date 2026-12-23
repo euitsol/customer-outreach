@@ -939,3 +939,57 @@ def overview(session):
         "recent_notes": [ser.activity(a) for a in
                          session.query(Activity).order_by(Activity.occurred_at.desc()).limit(5)],
     }
+
+
+# ---------------------------------------------------------------------- website checks
+
+def _site_row(profile, company):
+    return {"company_id": company.id, "company": company.name, "url": profile.url, "state": profile.state,
+            "note": profile.note, "opportunity": profile.opportunity, "speed_mobile": profile.speed_mobile,
+            "speed_desktop": profile.speed_desktop, "seo": profile.seo, "technical": profile.technical,
+            "security": profile.security, "on_screen": profile.browser, "problems": list(profile.finding_codes or []),
+            "report_views": profile.views,
+            "checked_at": profile.checked_at.isoformat() if profile.checked_at else None}
+
+
+def list_website_checks(session, query=None, problem=None, slow_below=None, state=None, sort="opportunity",
+                        limit=25, offset=0):
+    from app.crm import sitechecks
+    from app.sitecheck.catalog import CATALOG
+    if problem and problem not in CATALOG:
+        raise ValueError(f"Unknown problem '{problem}'. Use one of: {', '.join(CATALOG)}.")
+    if sort not in sitechecks.SORTS:
+        raise ValueError(f"sort must be one of: {', '.join(sitechecks.SORTS)}.")
+    q = sitechecks.list_query(session, query, problem, state, slow_below, sort)
+    total = q.order_by(None).count()
+    rows = q.limit(_limit(limit)).offset(max(0, int(offset or 0))).all()
+    return {"total": total, "summary": sitechecks.summary(session), "websites": [_site_row(p, c) for p, c in rows]}
+
+
+def get_website_report(session, company_id):
+    from app.crm import sitechecks
+    from app.models import SiteProfile
+    company = _get(session, Company, company_id, "Company")
+    profile = session.get(SiteProfile, company.id)
+    findings = sitechecks.current_findings(session, company.id)
+    return {
+        "company": company.name, "company_id": company.id,
+        "summary": _site_row(profile, company) if profile else None,
+        "problems": [{"code": f["code"], "problem": f["finding"], "impact": f["impact"], "severity": f["severity"],
+                      "confirmed": f["confirmed"], "type": f["level"], "proof": f["evidence"],
+                      "checked_at": f["checked_at"].isoformat()} for f in findings],
+        "checks": {k: {"status": c.status, "score": c.score, "error": c.error, "metrics": dict(c.metrics or {}),
+                       "finished_at": c.finished_at.isoformat()}
+                   for k, c in sitechecks.latest(session, company.id).items()},
+        "email_fields": sitechecks.merge_values(findings),
+        "report_url": sitechecks.report_url(profile) if profile and profile.share_token else None,
+        "note": "Only quote problems marked confirmed. 'judgement' items need a person to look first.",
+    }
+
+
+def run_website_check(session, actor, company_id, kinds=None):
+    from app.crm import sitechecks
+    company = _get(session, Company, company_id, "Company")
+    queued = sitechecks.request_checks(session, company, kinds, source="manual", actor=actor)
+    return {"company": company.name, "queued": queued,
+            "note": "Results take a minute or two; read them with get_website_report."}

@@ -20,10 +20,11 @@ from sqlalchemy import inspect, text
 from app.clock import utcnow
 from app.migrations import (
     ops, v0001_baseline, v0002_crm, v0003_mailboxes, v0004_whatsapp_campaigns, v0005_warmup, v0006_calls,
-    v0007_media,
+    v0007_media, v0008_site_checks,
 )
 
-MIGRATIONS = [v0001_baseline, v0002_crm, v0003_mailboxes, v0004_whatsapp_campaigns, v0005_warmup, v0006_calls, v0007_media]
+MIGRATIONS = [v0001_baseline, v0002_crm, v0003_mailboxes, v0004_whatsapp_campaigns, v0005_warmup, v0006_calls, v0007_media,
+              v0008_site_checks]
 LOCK_ID = 727301
 
 

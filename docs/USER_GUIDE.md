@@ -372,3 +372,16 @@ it was serious. The audit log shows who did it.
 | **Suppression / Do not contact** | Addresses, domains or numbers that are never contacted |
 | **API key** | A password for tools and Claude, with permissions (read / write / send) |
 | **MCP** | Model Context Protocol - how Claude connects to the CRM |
+
+## Websites
+
+**Websites** (menu under CRM) checks your companies' websites for page speed, SEO, technical, security and
+on-screen problems. **Check unchecked** queues websites never checked; **Check now** on a company runs all
+checks again. Only findings marked **Confirmed** are written into emails: facts at once, speed and layout
+after a second run hours later. Opinions ("Check by eye") are never used automatically.
+
+To win work from it: sort by *Best opportunity*, open a company, then create a report link (a follow-up
+task appears when the customer first opens it), a draft campaign (nothing is sent until you start it) or call
+tasks. Automatic checking, the daily limit and the automatic filling of `{{finding_short}}`,
+`{{site_finding}}` and `{{customer_impact}}` are settings at the bottom of the page. Filling is off until you
+switch it on. Details: the Help button on the page.

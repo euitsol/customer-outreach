@@ -140,3 +140,11 @@ curl -s -X POST $API/campaigns/3/enrollments -H "Authorization: Bearer $KEY" -H 
 ```
 
 Every write is recorded in the audit log as `api: <key name>`.
+
+## Website checks
+
+| Method and path | Scope | What it does |
+|---|---|---|
+| `GET /api/v1/websites?q=&problem=&slow_below=&state=&sort=` | read | Websites with scores |
+| `GET /api/v1/websites/{company_id}` | read | One company's report |
+| `POST /api/v1/websites/{company_id}/check` `{"kinds": ["seo"]}` | write | Queue checks |

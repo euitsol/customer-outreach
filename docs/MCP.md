@@ -131,3 +131,11 @@ did, never send or start campaigns unless you asked, and how the WhatsApp window
 For developers: tools are thin wrappers around `app/crm/actions.py`, which the REST API also uses.
 Add a tool by adding an action there and a decorated function in `app/mcp_server.py`; cover it in
 `tests/test_mcp.py`.
+
+## Website checks
+
+| Tool | Scope | What it does |
+|---|---|---|
+| `list_website_checks` | read | Websites with scores, best opportunities first; filter by problem or slow mobile speed |
+| `get_website_report` | read | One company's problems with proof; quote only the confirmed ones |
+| `run_website_check` | write | Queue a check (nothing is sent to the company) |
