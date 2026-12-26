@@ -1,4 +1,5 @@
 """Merge fields: {{first_name}}, {{company|your business}}, custom fields, any imported column."""
+import html
 import re
 
 VAR_RE = re.compile(r"\{\{\s*([A-Za-z0-9_ .\-]+?)\s*(?:\|([^}]*))?\}\}")
@@ -49,7 +50,8 @@ def context_for(enrollment, sender_name=""):
     return ctx
 
 
-def render(text, ctx):
+def render(text, ctx, escape=False):
+    """Fill in the merge fields. escape=True for a designed HTML body, so a value such as "A & B <x>" stays text."""
     if not text:
         return text or ""
 
@@ -57,7 +59,9 @@ def render(text, ctx):
         key = slug(m.group(1))
         fallback = (m.group(2) or "").strip()
         val = ctx.get(key, "")
-        return val.strip() if val and val.strip() else fallback
+        if not (val and val.strip()):
+            return fallback
+        return html.escape(val.strip()) if escape else val.strip()
     return VAR_RE.sub(repl, text)
 
 

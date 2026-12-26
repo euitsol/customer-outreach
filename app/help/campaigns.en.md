@@ -9,6 +9,7 @@ Automatic email sequences sent to the people enrolled in them.
     * Stage 1 needs a subject. Later stages can leave it empty to reply in the same thread ("Re: ...").
     * Set the **wait** before each follow-up (days and hours).
     * Click a merge-field chip to insert it. `{{first_name|there}}` uses "there" when the first name is empty. Available: name, company, job title, email, phone, company website and domain, your custom fields and any imported column.
+    * For a **designed email** (logo, images, buttons), paste its HTML as the body. It must start with `<table>`, `<div>`, `<html>` or `<!doctype html>`; anything else is sent as plain text. Merge fields work, a text version is added automatically, and the signature from Settings is left out. The unsubscribe footer stays.
     * **Preview** with a real person and **send a test** to yourself.
 3. **Enroll people**: import a sheet into the campaign ([Import](/help/import)), select people on [People](/help/people) and click *Enroll*, or use *Enroll someone*.
 4. **Settings** tab (optional): start date and time, its own daily limit, delays, which mailboxes to send from ([Mailboxes](/help/mailboxes)), sender name, reply-to, tracking on or off.

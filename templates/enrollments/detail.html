@@ -50,7 +50,7 @@
         {% if r.state == 'failed' and m.last_error %}<div class="flash err mb2"><span><b>Error:</b> {{ m.last_error }}</span></div>{% endif %}
 
         {% if r.state == 'sent' %}
-          <div class="preview"><div class="subj">{{ m.sent_subject or r.subject }}</div>{{ m.sent_body or r.body }}</div>
+          <div class="preview"><div class="subj">{{ m.sent_subject or r.subject }}</div>{{ (m.sent_body or r.body)|email_text }}</div>
           <div class="row mt2">
             <a class="btn btn-sm" href="{{ url_for('outbox.message_view', mid=m.id) }}">Open sent copy</a>
             <form method="post" action="{{ url_for('enrollments.stage_action', enrollment_id=c.id, step_id=st.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="resend"><button class="btn btn-sm" data-confirm="Send this email to {{ c.email }} again?">Send again</button></form>
@@ -77,7 +77,7 @@
               <span class="muted small">What they'll receive:</span>
             </div>
           </form>
-          <div class="preview mt1"><div class="subj">{{ r.subject or '(no subject)' }}</div>{{ r.body or '(empty - write a body or fill the campaign template)' }}</div>
+          <div class="preview mt1"><div class="subj">{{ r.subject or '(no subject)' }}</div>{{ r.body|email_text or '(empty - write a body or fill the campaign template)' }}</div>
           <div class="row mt2">
             {% if r.state == 'queued' %}
               <form method="post" action="{{ url_for('enrollments.stage_action', enrollment_id=c.id, step_id=st.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="cancel"><button class="btn btn-sm">Cancel queued send</button></form>

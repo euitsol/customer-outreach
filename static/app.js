@@ -126,7 +126,8 @@
     out.classList.remove("hidden");
     out.textContent = "Loading preview...";
     try {
-      const r = await fetch(btn.dataset.url + "?" + params.toString(), { headers: { Accept: "application/json" } });
+      const r = await fetch(btn.dataset.url, { method: "POST", body: params,
+        headers: { Accept: "application/json", "X-CSRF-Token": csrf() } });
       if (!r.ok) throw new Error("HTTP " + r.status);
       const d = await r.json();
       out.innerHTML = "";
@@ -134,8 +135,17 @@
       to.className = "small muted"; to.textContent = "To: " + d.to;
       const sj = document.createElement("div");
       sj.className = "subj"; sj.textContent = d.subject || "(no subject)";
-      const bd = document.createElement("div");
-      bd.textContent = d.body || "(empty body)";
+      let bd;
+      if (d.is_html) {            // a designed email: show it as it will look, with scripts blocked
+        bd = document.createElement("iframe");
+        bd.setAttribute("sandbox", "");
+        bd.title = "Email preview";
+        bd.style.cssText = "width:100%;height:640px;border:0;background:#fff";
+        bd.srcdoc = d.body;
+      } else {
+        bd = document.createElement("div");
+        bd.textContent = d.body || "(empty body)";
+      }
       out.append(to, sj, bd);
     } catch (err) { out.textContent = "Preview failed: " + err.message; }
   });

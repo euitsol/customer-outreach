@@ -30,7 +30,7 @@ def render_for(session, enrollment, step, steps, message, campaign, s):
     sender_name = campaign.sender_name or s["sender_name"]
     ctx = merge.context_for(enrollment, sender_name)
     subj_raw, body_raw = content_for(session, enrollment, step, steps, message)
-    return merge.render(subj_raw, ctx).strip(), merge.render(body_raw, ctx).strip()
+    return merge.render(subj_raw, ctx).strip(), merge.render(body_raw, ctx, escape=mailer.is_html(body_raw)).strip()
 
 
 def wa_values(session, enrollment, step, steps, message, campaign, s):

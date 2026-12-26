@@ -157,7 +157,9 @@ A campaign is a series of emails (stages) sent automatically to the people enrol
    reply in the same thread ("Re: ..."). Set the **wait** before each follow-up (days + hours). Click a
    merge field chip to insert it: `{{first_name|there}}` uses "there" when the first name is empty.
    Available: name, company, job title, email, phone, company website/domain, your custom fields, and
-   any imported column. **Preview** with a real person and **send a test** to yourself.
+   any imported column. A body that starts with `<table>`, `<div>`, `<html>` or `<!doctype html>` is sent
+   as a **designed HTML email** (merge fields work, a text version is added, the signature is left out).
+   **Preview** with a real person and **send a test** to yourself.
 3. **Enroll people**: import a sheet into the campaign, select people on *People* and *Enroll*, or use
    *Enroll someone*.
 4. **Settings** tab (optional): start date/time, its own daily limit, delays, sender name, reply-to,

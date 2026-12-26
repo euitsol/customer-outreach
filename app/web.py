@@ -133,7 +133,15 @@ def f_delay(hours):
 def f_msg_text(m):
     """A conversation message's text as the person saw it (template messages show the filled-in template)."""
     from app.crm.conversations import display_body
-    return display_body(m)
+    from app.mailer import readable
+    return readable(display_body(m))
+
+
+@app.template_filter("email_text")
+def f_email_text(body):
+    """An email body as readable text (a designed HTML email shows its words, not its code)."""
+    from app.mailer import readable
+    return readable(body)
 
 
 @app.template_filter("nl2br")

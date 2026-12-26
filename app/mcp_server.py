@@ -357,6 +357,8 @@ async def create_campaign(name: str, ctx: Context, channel: str = "email", descr
     delay_hours, subject, body, wa_template}]. A WhatsApp stage needs wa_template = the approved Twilio template
     (its name from list_whatsapp_templates, or its Content SID HX...) and puts its template values in body,
     separated by | (e.g. "{{first_name|there}} | {{company}}").
+    An email body is plain text, or a designed HTML email when it starts with <table>, <div>, <html> or
+    <!doctype html> (inline styles, images by https URL, merge fields allowed).
     Omit steps for the default three email stages. Enroll people with enroll_in_campaign; starting it is
     set_campaign_status."""
     return await run(ctx, "write", actions.create_campaign, name, channel, description, daily_limit, steps)
@@ -425,7 +427,9 @@ async def send_message(person_id: int, channel: str, ctx: Context, body: str | N
                        mailbox_id: int | None = None) -> dict:
     """Send an email or WhatsApp message to a person right now and log it in the inbox. channel: email |
     whatsapp. Email replies continue the last thread when subject is omitted. For WhatsApp outside the 24h
-    window pass an approved `template` name (+ template_params). Respects opt-outs and do-not-contact.
+    window pass an approved `template` name (+ template_params). An email body that starts with <table>, <div>,
+    <html> or <!doctype html> is sent as a designed HTML email; anything else is plain text.
+    Respects opt-outs and do-not-contact.
     Email goes out from the mailbox that last wrote in the thread unless `mailbox_id` is given (see
     list_mailboxes). This reaches a real person: only send what the user asked for. Requires the 'send'
     permission."""

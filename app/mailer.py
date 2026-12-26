@@ -7,6 +7,7 @@ from email.header import Header
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr, formatdate, make_msgid
+from html.parser import HTMLParser
 
 from app import config
 from app.models import ClickLink
@@ -16,6 +17,9 @@ URL_RE = re.compile(r"https?://[^\s<>\"']+")
 # A bare URL, or <a href="https://...">visible text</a> (a link with its own wording, e.g. a phone number).
 LINK_RE = re.compile(r"<a\s+href=\"(https?://[^\"\s<>]+)\"\s*>([^<]{1,200})</a>|" + URL_RE.pattern, re.I)
 TRAILING = ".,;:!?)]}"
+# A body that opens with one of these tags is a designed email: it is sent as HTML instead of being escaped.
+HTML_BODY_RE = re.compile(r"\s*<(?:!doctype\s+html|html|body|table|div|center)\b[^>]*>", re.I)
+HREF_RE = re.compile(r"""(<a\b[^>]*?\shref\s*=\s*)(["'])(https?://.*?)\2""", re.I | re.S)
 
 
 class SendError(Exception):
@@ -69,8 +73,77 @@ def _links(text_body, link):
     return "".join(plain), "".join(parts).replace("\r\n", "\n").replace("\n", "<br>\n")
 
 
+def is_html(body):
+    """True when the body is a designed HTML email rather than plain text."""
+    return bool(HTML_BODY_RE.match(body or ""))
+
+
+class _TextOf(HTMLParser):
+    """Collects the readable text of an HTML email; links become 'label (url)'."""
+    BLOCK = {"p", "div", "tr", "table", "h1", "h2", "h3", "h4", "ul", "ol", "li", "hr"}
+    HIDDEN = {"style", "script", "title"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out, self.hidden, self.links = [], 0, []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.HIDDEN:
+            self.hidden += 1
+        elif tag == "br" or tag in self.BLOCK:
+            self.out.append("\n")
+        elif tag in ("td", "th"):
+            self.out.append(" ")
+        elif tag == "a":
+            self.links.append((dict(attrs).get("href") or "", len(self.out)))
+
+    def handle_endtag(self, tag):
+        if tag in self.HIDDEN:
+            self.hidden = max(0, self.hidden - 1)
+        elif tag in self.BLOCK:
+            self.out.append("\n")
+        elif tag == "a" and self.links:
+            url, start = self.links.pop()
+            label = "".join(self.out[start:]).strip()
+            if url.lower().startswith(("http://", "https://")) and label and label != url:
+                self.out.append(f" ({url})")
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.out.append(re.sub(r"\s+", " ", data))
+
+
+def html_to_text(body_html):
+    parser = _TextOf()
+    parser.feed(body_html or "")
+    parser.close()
+    lines = [re.sub(r"[ \t\xa0]+", " ", line).strip() for line in "".join(parser.out).split("\n")]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def readable(body):
+    """The body as text for people to read in the panel."""
+    return html_to_text(body) if is_html(body) else (body or "")
+
+
+def _html_links(body_html, link):
+    """(plain, html) of a designed body; link(url) returns the address to use for each web link."""
+    out = HREF_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{html.escape(link(html.unescape(m.group(3))))}{m.group(2)}",
+                      body_html)
+    return html_to_text(out), out
+
+
+def _append_html(doc, extra):
+    """Put `extra` at the end of a designed email, inside <body> when there is one."""
+    at = max((m.start() for m in re.finditer(r"</body>", doc, re.I)), default=len(doc))
+    return doc[:at] + extra + doc[at:]
+
+
 def simple_bodies(body_text, signature=""):
-    """(plain, html) for a one-to-one email: no tracking, no unsubscribe footer."""
+    """(plain, html) for a one-to-one email: no tracking, no unsubscribe footer.
+    A designed HTML body is sent as it is and brings its own sign-off, so the signature is left out."""
+    if is_html(body_text):
+        return _html_links(body_text.strip(), lambda url: url)
     text_body = (body_text or "").rstrip()
     sig = (signature or "").strip()
     if sig:
@@ -81,15 +154,17 @@ def simple_bodies(body_text, signature=""):
 
 
 def prepare_bodies(session, body_text, enrollment_id, stage, open_token, unsub_token, opts):
-    """Return (plain, html) versions of the email, with tracking applied per opts."""
+    """Return (plain, html) versions of the email, with tracking applied per opts.
+    A designed HTML body keeps its own layout and sign-off (no signature); the unsubscribe footer still follows it."""
     track_clicks = opts.get("track_clicks", True)
     sig = (opts.get("signature") or "").strip()
     text_body = body_text.rstrip()
-    if sig:
+    designed = is_html(text_body)
+    if sig and not designed:
         # directly under a sign-off such as "Best regards," otherwise after a blank line
         text_body += ("\n" if text_body.endswith(",") else "\n\n") + sig
 
-    plain, html_body = _links(
+    plain, html_body = (_html_links if designed else _links)(
         text_body, lambda url: _link_token(session, enrollment_id, stage, url) if track_clicks else url)
 
     unsub_url = f"{config.TRACK_BASE_URL}/t/u/{unsub_token}"
@@ -109,6 +184,10 @@ def prepare_bodies(session, body_text, enrollment_id, stage, open_token, unsub_t
     if opts.get("track_opens", True):
         pixel = (f'<img src="{config.TRACK_BASE_URL}/t/o/{open_token}.gif" width="1" height="1" '
                  'alt="" style="display:none">')
+    if designed:
+        if footer_html:
+            footer_html = f'<div style="text-align:center;font-family:Arial,Helvetica,sans-serif">{footer_html}</div>'
+        return plain + footer_plain, _append_html(html_body, footer_html + pixel)
     html_doc = ('<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#222">'
                 f"{html_body}</div>{footer_html}{pixel}")
     return plain + footer_plain, html_doc

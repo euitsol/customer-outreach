@@ -2,7 +2,7 @@ from flask import Blueprint, abort, jsonify, redirect, render_template, request,
 from sqlalchemy import func
 from sqlalchemy.orm import selectinload
 
-from app import mailboxes, merge, settings as app_settings
+from app import mailboxes, mailer, merge, settings as app_settings
 from app.crm import audit
 from app.channels import whatsapp
 from app.mailer import SendError
@@ -391,7 +391,7 @@ def step_move(cid, sid):
     return redirect(url_for("campaigns.sequence", cid=cid) + f"#stage-{a.position}")
 
 
-@bp.route("/campaigns/<int:cid>/steps/<int:sid>/preview")
+@bp.route("/campaigns/<int:cid>/steps/<int:sid>/preview", methods=["GET", "POST"])
 def step_preview(cid, sid):
     sess = db()
     c = get_or_404(Campaign, cid)
@@ -399,9 +399,10 @@ def step_preview(cid, sid):
     if st.campaign_id != cid:
         abort(404)
     steps = steps_of(sess, cid)
-    enrollment = sample_enrollment(sess, cid, int_arg("enrollment_id") or int_arg("contact_id"))
-    # allow previewing unsaved edits from the form
-    over_subject, over_body = request.args.get("subject"), request.args.get("body")
+    enrollment = sample_enrollment(sess, cid, int_arg("enrollment_id", source=request.values)
+                                   or int_arg("contact_id", source=request.values))
+    # allow previewing unsaved edits from the form (POST: a designed email is too long for a URL)
+    over_subject, over_body = request.values.get("subject"), request.values.get("body")
     if over_subject is not None or over_body is not None:
         probe = CampaignStep(campaign_id=cid, position=st.position,
                              subject=over_subject if over_subject is not None else st.subject,
@@ -412,7 +413,7 @@ def step_preview(cid, sid):
         subject, body = render_for(sess, enrollment, st, steps, None if not enrollment.id else
                                    sess.query(Message).filter_by(enrollment_id=enrollment.id, step_id=sid).first(),
                                    c, settings_now())
-    return jsonify({"subject": subject, "body": body, "to": enrollment.email})
+    return jsonify({"subject": subject, "body": body, "to": enrollment.email, "is_html": mailer.is_html(body)})
 
 
 @bp.route("/campaigns/<int:cid>/steps/<int:sid>/test", methods=["POST"])

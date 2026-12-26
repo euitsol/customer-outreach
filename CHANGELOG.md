@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Designed HTML emails**: an email body that starts with `<table>`, `<div>`, `<html>` or `<!doctype html>` is now
+  sent as a designed email (images, buttons, layout) instead of showing its code. Works in campaigns, stage tests and
+  one-to-one emails, with a text version, link tracking and the unsubscribe footer. The stage preview shows the design.
+
+## Unreleased
+
 - Websites page: speed (Google PageSpeed), SEO, technical, security and on-screen (headless browser) checks of
   company websites, automatic daily checking, confirmed findings with proof, public report links with follow-up
   tasks, draft campaigns, call tasks, MCP and REST tools. New `site_checker` container; migration 0008.
