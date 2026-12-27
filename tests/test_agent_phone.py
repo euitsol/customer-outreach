@@ -217,3 +217,46 @@ def test_twilio_balance(db, twilio, monkeypatch):  # noqa: F811
     answers.append({"balance": None})                                               # a subaccount
     assert c.get("/calls/agent/balance.json").status_code == 502
     assert "Twilio balance" in c.get("/calls/agent").get_data(as_text=True)
+
+
+def test_live_view_follows_a_call(db, script, twilio, monkeypatch):  # noqa: F811
+    app.config["TESTING"] = True
+    c = app.test_client()
+    assert c.get("/calls/agent/live.json").status_code == 302                        # signed out
+    c.post("/login", data={"username": "admin", "password": "secret"})
+    quiet = c.get("/calls/agent/live.json").get_json()
+    assert quiet["calls"] == []
+    row = agent_phone.start(db, script, own_phone=OWN)
+    db.commit()
+    ringing = c.get("/calls/agent/live.json").get_json()
+    assert ringing["stamp"] != quiet["stamp"] and ringing["calls"][0]["state"] == "ringing" and ringing["calls"][0]["phone"] == OWN
+    call_agent.progress(db, row.id, [{"who": "agent", "text": "Too early"}], [])                 # nobody has answered
+    db.commit()
+    assert call_agent.join(db, row.id, ticket_of(answer(row))).status == "live"
+    db.commit()
+    call_agent.progress(db, row.id, [{"who": "agent", "text": "Hello"}], [])
+    db.commit()
+    now = c.get("/calls/agent/live.json").get_json()["calls"][0]
+    assert now["state"] == "talking" and now["transcript"] == [{"who": "agent", "text": "Hello"}] and now["own_phone"] is True
+    assert 'data-only="%d"' % row.id in c.get(now["url"]).get_data(as_text=True)
+    agent_phone.finish(db, row.id, transcript=[{"who": "agent", "text": "Hello, bye"}], outcome="hung_up")
+    db.commit()
+    call_agent.progress(db, row.id, [{"who": "agent", "text": "late"}], [])                      # never after the end
+    db.commit()
+    assert c.get("/calls/agent/live.json").get_json()["calls"] == []
+    ended = c.get(f"/calls/agent/live.json?also={row.id}").get_json()["calls"][0]
+    assert ended["state"] == "over" and ended["outcome"] == "They hung up" and ended["transcript"][0]["text"] == "Hello, bye"
+    assert ended["hangup_url"] is None
+
+
+def test_words_are_saved_while_the_call_runs(db, script, twilio, monkeypatch):  # noqa: F811
+    saved = []
+    real = call_agent.progress
+    monkeypatch.setattr(caller.call_agent, "progress", lambda s, i, said, did: (saved.append(said), real(s, i, said, did)))
+    row = agent_phone.start(db, script, own_phone=OWN)
+    db.commit()
+    call_through(row, [("said", "Hel"), 1.2, ("said", "lo"), 1.2, ("tool", "1", "end_call", {"outcome": "other", "summary": "s"}),
+                       ("turn_end",)], monkeypatch)
+    assert [s[0]["text"] for s in saved][:2] == ["Hel", "Hello"]
+    db.expire_all()
+    assert row.transcript == [{"who": "agent", "text": "Hello"}]

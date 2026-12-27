@@ -10,7 +10,7 @@ import secrets
 import statistics
 from datetime import timedelta
 
-from sqlalchemy import func, or_, update
+from sqlalchemy import and_, func, or_, update
 
 from app import config
 from app.clock import utcnow
@@ -361,6 +361,22 @@ def join(session, call_id, ticket, now=None):
         return None
     session.refresh(call)
     return call
+
+
+def progress(session, call_id, transcript, actions):
+    """What was said so far, for the live view. Only while the conversation runs: `finish` has the last word."""
+    session.execute(update(AgentCall).where(AgentCall.id == call_id, AgentCall.status == "live")
+                    .values(transcript=transcript, actions=actions), execution_options={"synchronize_session": False})
+
+
+def in_progress(session, now=None):
+    """Conversations going on right now: phone calls (from the first ring) and browser tests."""
+    now = now or utcnow()
+    return (session.query(AgentCall)
+            .filter(AgentCall.created_at > now - STALE_AFTER,
+                    or_(and_(AgentCall.call_id.isnot(None), AgentCall.turn != "over"),
+                        and_(AgentCall.call_id.is_(None), AgentCall.status == "live")))
+            .order_by(AgentCall.id.desc()).limit(5).all())
 
 
 def finish(session, call_id, *, transcript=(), actions=(), outcome=None, delays=(), error=None, now=None):

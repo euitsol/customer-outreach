@@ -1,9 +1,12 @@
 """Calls > AI agent: the scripts, a test conversation in the browser, phone calls by the agent, and what was said."""
+import hashlib
+
 from flask import Blueprint, jsonify, redirect, render_template, request, url_for
 from sqlalchemy.orm import selectinload
 
 from app import config, settings as app_settings
 from app.channels import voice
+from app.clock import utcnow
 from app.crm import agent_phone, call_agent, claude_calls, planned_calls
 from app.models import AgentCall, Call, CallScript, Company, Person, PlannedCall
 from app.views.common import actor, current_user, db, err, form_ids, get_or_404, int_arg, ok, paginate, settings_now
@@ -117,10 +120,44 @@ def phone():
                    hangup_url=url_for("call_agent.hang_up", call_id=row.id))
 
 
+def _live_view(row):
+    """One conversation for the live view: who is on the line, and the words so far."""
+    call, person = row.call, row.call.person if row.call else None
+    ringing = call is not None and row.turn == "dialling" and row.status != "live"
+    over = row.turn == "over" if call is not None else row.status not in ("waiting", "live")
+    who = person.display_name if person else call.to_number if call else "Browser test"
+    return {"id": row.id, "who": who, "phone": call.to_number if call else None,
+            "company": row.company.name if row.company else None, "script": row.script.name if row.script else None,
+            "talker": "Claude" if row.by_claude else "The agent",
+            "own_phone": call is not None and call.to_number in claude_calls.own_phones(db()),
+            "started_by": row.user.label if row.user else None,
+            "state": "over" if over else "ringing" if ringing else "talking",
+            "seconds": int(((row.ended_at or utcnow()) - row.started_at).total_seconds()) if row.started_at else None,
+            "transcript": [] if ringing else list(row.transcript or []), "did": [a["text"] for a in row.actions or []],
+            "outcome": call_agent.OUTCOMES.get(row.outcome, row.outcome) if over else None, "error": row.error,
+            "url": url_for("call_agent.test", call_id=row.id),
+            "hangup_url": url_for("call_agent.hang_up", call_id=row.id) if call is not None and not over else None}
+
+
+@bp.route("/calls/agent/live.json")
+def live():
+    """What is being said right now, asked for by the page every few seconds. `also`: a conversation the page was
+    showing, so it can show how that ended. `stamp` changes when the lists on the page are out of date."""
+    sess = db()
+    rows = call_agent.in_progress(sess)
+    also = sess.get(AgentCall, int_arg("also", 0))
+    if also is not None and also not in rows:
+        rows.append(also)
+    recent = sess.query(AgentCall.id, AgentCall.status, AgentCall.outcome).order_by(AgentCall.id.desc()).limit(25).all()
+    plans = sess.query(PlannedCall.id, PlannedCall.status, PlannedCall.note).order_by(PlannedCall.id.desc()).limit(100).all()
+    stamp = hashlib.sha256(repr((recent, plans)).encode()).hexdigest()[:16]
+    return jsonify(calls=[_live_view(r) for r in rows], stamp=stamp)
+
+
 @bp.route("/calls/agent/phone/<int:call_id>/hangup", methods=["POST"])
 def hang_up(call_id):
-    row = agent_phone.get(db(), call_id)
-    if row is None:
+    row = db().get(AgentCall, call_id)
+    if row is None or row.call is None:
         return jsonify(error="No such call."), 404
     try:
         agent_phone.hang_up(db(), row)

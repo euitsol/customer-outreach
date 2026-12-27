@@ -143,6 +143,11 @@ which was polling the row, returns them to Claude; Claude's next words replace t
 The two processes only share the database row. No answer in 27 seconds: Twilio apologises and hangs up by itself.
 `.../machine` ends a call answered by a machine; `/voice/status` closes the row.
 
+**Live view** (`static/agent-live.js`): the caller process saves the transcript every second while a call runs
+(`call_agent.progress`, only while the row is `live`); the page asks `/calls/agent/live.json` every 1.5 seconds during a call,
+every 3 otherwise, and re-reads its lists when `stamp` changes. Polling, because the panel's gunicorn workers are few and
+synchronous: an open stream per viewer would block them.
+
 **Planned calls** (`crm/planned_calls`, worker thread every 5 seconds): next due row while no AI is on the phone → website never
 checked or older than 30 days: `call_agent.website_ready` queues the checks and the call waits up to 4 minutes →
 marked `calling` and committed → `agent_phone.start`. `claude_calls.NotNow` (hours, limit) puts it back, any other refusal

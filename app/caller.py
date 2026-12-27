@@ -104,13 +104,28 @@ async def _refuse(ws, text):
         pass                                        # they left first
 
 
+async def _publish(talk, call_id):
+    """Save the words every second while they are spoken, so the panel can show them live."""
+    shown = None
+    while True:
+        await asyncio.sleep(1)
+        said = [dict(t) for t in talk.transcript], list(talk.actions)
+        if said != shown:
+            try:
+                await asyncio.to_thread(_in_session, lambda session: call_agent.progress(session, call_id, *said))
+                shown = said
+            except Exception as e:  # noqa: BLE001 - the live view must never disturb the call
+                print(f"ai agent {call_id}: live view not updated: {e.__class__.__name__}", flush=True)
+
+
 async def _talk(line, call, store=call_agent.finish):
     """The whole conversation; however it goes, its record is closed (`store`)."""
-    talk, stopped, problem = None, None, None
+    talk, stopped, problem, feed = None, None, None, None
     try:
         async with GeminiSession(call["brief"], call_agent.TOOLS, call["voice"], call["language"]) as model:
             await line.show(type="ready")
             talk = Conversation(line, model, call["seconds"], call_agent.rehearse_action)
+            feed = asyncio.create_task(_publish(talk, call["id"]))
             stopped = await talk.run()
             if stopped == "ended":
                 await line.finish()
@@ -120,6 +135,8 @@ async def _talk(line, call, store=call_agent.finish):
         print("ai agent error:", traceback.format_exc(), flush=True)
         problem = "Something went wrong in the AI agent; the server log has the details."
     finally:
+        if feed is not None:
+            feed.cancel()
         await asyncio.shield(asyncio.to_thread(_in_session, lambda session: store(
             session, call["id"], transcript=talk.transcript if talk else (), actions=talk.actions if talk else (),
             delays=talk.delays if talk else (), outcome="error" if problem else stopped, error=problem)))

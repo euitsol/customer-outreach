@@ -11,7 +11,8 @@
 {% if call.error %}<div class="banner bad">{{ call.error }}</div>{% endif %}
 <div class="grid g-side" style="align-items:start">
   <div class="card card-pad"><div class="section-title"><h2>What was said</h2></div>
-    {% if call.transcript %}<div class="agent-talk full">{% for t in call.transcript %}<div class="said {{ 'agent' if t.who == 'agent' else 'person' }}"><b>{{ 'Agent' if t.who == 'agent' else ('Them' if call.call_id else 'You') }}</b>{{ t.text }}</div>{% endfor %}</div>
+    {% if call.status in ('waiting', 'live') and call.turn != 'over' %}<div id="live" data-url="{{ url_for('call_agent.live') }}" data-only="{{ call.id }}"><span class="small muted" data-el="note">Waiting for the first words…</span><div data-el="calls" aria-live="polite"></div></div>
+    {% elif call.transcript %}<div class="agent-talk full">{% for t in call.transcript %}<div class="said {{ 'agent' if t.who == 'agent' else 'person' }}"><b>{{ 'Agent' if t.who == 'agent' else ('Them' if call.call_id else 'You') }}</b>{{ t.text }}</div>{% endfor %}</div>
     {% else %}<p class="muted">Nothing was said.</p>{% endif %}
     <details class="fold mt2"><summary>What the agent was told</summary><pre class="agent-brief">{{ call.brief }}</pre></details>
   </div>
@@ -29,3 +30,4 @@
   </div>
 </div>
 {% endblock %}
+{% block scripts %}{% if call.status in ('waiting', 'live') %}<script src="{{ url_for('static', filename='agent-live.js') }}?v=1"></script>{% endif %}{% endblock %}

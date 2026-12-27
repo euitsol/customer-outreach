@@ -244,6 +244,7 @@
         const call = await withReport(anyway => request(root.dataset.phoneUrl, { script_id: script.value, own_phone: whom.value, person_id: whom.value ? "" : personId, company_id: whom.value ? companyId : "", anyway: anyway ? "1" : "" }), () => !now);
         if (!call) return;
         ringing = call;
+        document.dispatchEvent(new Event("ai-call-started"));
         ringBtn.hidden = true; ringStop.hidden = false; startBtn.disabled = true;
         follow(call);
       } catch (e) { say(e.message, "bad"); } finally { ringBtn.disabled = false; }

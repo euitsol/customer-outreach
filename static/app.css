@@ -512,3 +512,10 @@ details.fold[open] > summary { margin-bottom: 8px; }
 .agent-brief { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; margin-top: 8px; }
 .agent-phone { border-top: 1px solid var(--border); padding-top: 14px; }
 .chip-drop { border: 0; background: none; color: inherit; cursor: pointer; font: inherit; padding: 0 2px; }
+.live-call { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-top: 10px; }
+.live-head { display: flex; gap: 8px 12px; align-items: baseline; flex-wrap: wrap; }
+.live-head b { font-size: 15px; }
+.live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); display: inline-block; }
+.live-dot.on { background: var(--bad); animation: live-dot 1.2s ease-in-out infinite; }
+@keyframes live-dot { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .live-dot.on { animation: none; } }

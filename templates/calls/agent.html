@@ -19,6 +19,10 @@
 
 <div class="grid g-side calls-grid" style="align-items:start">
   <div class="stack">
+    <div class="card card-pad" id="live" data-url="{{ url_for('call_agent.live') }}">
+      <div class="section-title"><h2>Live</h2><span class="small muted" data-el="note">No call right now. A call shows here by itself, with every word.</span></div>
+      <div data-el="calls" aria-live="polite"></div>
+    </div>
     <div class="card">
       <div class="card-pad" style="padding-bottom:0"><div class="section-title"><h2>Scripts</h2></div></div>
       {% if scripts %}
@@ -46,7 +50,7 @@
           <div class="row"><button class="btn btn-primary">Plan calls</button><span class="small muted">Called one after the other, from {{ caller_id }}.</span></div>
         </form>
         {% else %}<p class="small muted">Write a script and set up phone calls first.</p>{% endif %}</div>
-      {% if planned %}
+      <div id="planned-list">{% if planned %}
       <div class="table-wrap mt2"><table class="tbl"><thead><tr><th>Whom</th><th>When</th><th>State</th><th></th></tr></thead><tbody>
         {% for p in planned %}<tr>
           <td>{% if p.person %}<a class="primary" href="{{ url_for('people.detail', person_id=p.person_id) }}">{{ p.person.display_name }}</a>{% else %}<span class="primary">Your phone {{ p.own_phone }}</span>{% endif %}<div class="sub">{{ p.script.name }}</div></td>
@@ -55,10 +59,10 @@
             {% if p.agent_call and p.agent_call.outcome %}{{ outcomes.get(p.agent_call.outcome) }}{% endif %}{% if p.note %}<div class="sub">{{ p.note }}</div>{% endif %}</td>
           <td class="right nowrap">{% if p.status == 'planned' %}<form method="post" action="{{ url_for('call_agent.cancel_plan', row_id=p.id) }}">{{ csrf_field() }}<button class="btn btn-sm">Cancel</button></form>
             {% elif p.agent_call_id %}<a class="btn btn-sm" href="{{ url_for('call_agent.test', call_id=p.agent_call_id) }}">Open</a>{% endif %}</td></tr>{% endfor %}
-      </tbody></table></div>{% endif %}
+      </tbody></table></div>{% endif %}</div>
     </div>
 
-    <div class="card">
+    <div class="card" id="past">
       <div class="card-pad" style="padding-bottom:0"><div class="section-title"><h2>Past conversations</h2></div></div>
       {% if page.items %}
       <div class="table-wrap"><table class="tbl"><thead><tr><th>Script</th><th>Result</th><th>Reply wait</th><th>When</th></tr></thead><tbody>
@@ -113,7 +117,8 @@
   </div>
 </div>
 {% endblock %}
-{% block scripts %}{% if voice_ready %}<script>
+{% block scripts %}<script src="{{ url_for('static', filename='agent-live.js') }}?v=1"></script>
+{% if voice_ready %}<script>
 (async function () {
   const box = document.getElementById("balance"), out = box.querySelector('[data-el="twilio"]');
   try {
@@ -123,4 +128,4 @@
     if (got.low) { out.textContent += " (low: calls stop when it is used up)"; out.style.color = "var(--bad)"; }
   } catch (e) { out.textContent = "not available"; out.title = e.message || ""; }
 })();
-</script>{% endif %}{% if ready and scripts %}<script src="{{ url_for('static', filename='agent.js') }}?v=5"></script>{% endif %}{% endblock %}
+</script>{% endif %}{% if ready and scripts %}<script src="{{ url_for('static', filename='agent.js') }}?v=6"></script>{% endif %}{% endblock %}

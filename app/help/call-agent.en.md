@@ -53,6 +53,14 @@ While you talk you see the words, and how long its last reply took.
 
 * **Which number they see**: calls come from the number shown on the page. A phone in another country may show a different one, because phone companies there can replace it. We cannot change that.
 
+## Watch a call live
+
+Under **Live** at the top of the page you see every AI call while it happens: whom it rings, how long it lasts and every word, a second or two after it is written down. You don't need to refresh. The words of the agent can appear a little before they are spoken.
+
+* **Hang up** ends the call at once.
+* When the call is over, the result and what the agent did stay there until the next call. The lists below renew themselves.
+* It shows calls started by anybody, planned calls and calls by Claude too.
+
 ## Plan calls to several people
 
 1. Under **Planned calls**, choose the **script** and, if you like, a **time**. Without a time the first call starts in a moment.

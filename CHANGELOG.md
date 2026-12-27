@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Live view of AI calls**: *Calls > AI agent > Live* shows who is being called and every word while the call runs, with a
+  Hang up button; the lists on the page renew themselves.
 - The AI agent page shows the **Twilio balance** and warns when it is low (`TWILIO_LOW_BALANCE`, default 10); Google's balance
   can only be seen in Google AI Studio, which is linked.
 - **Planned AI calls**: *Calls > AI agent > Planned calls* phones several people one after the other, now or at a set time.
