@@ -459,14 +459,20 @@ def record_view(session, profile, now=None):
 
 # ---------------------------------------------------------------------- draft campaigns and tasks
 
+# no person or company names on purpose (imported ones are often wrong): only the website's own address
 STEPS = [
-    ("Email 1", 0, "A quick note about {{company|your}} website",
-     "Hi {{first_name|there}},\n\nI had a look at {{company_website|your website}} and noticed that {{site_finding}}. "
-     "That means {{customer_impact}}.\n\nWould you like me to send you the short report?\n\n{{sender_name}}"),
-    ("Follow-up 1", 72, "Your website report",
-     "Hi {{first_name|there}},\n\nHere is what we found, with a screenshot:\n{{site_report_url}}\n\n"
-     "It is free and there is no obligation. Shall we talk it through?\n\n{{sender_name}}"),
+    ("Email 1", 0, "Is this meant to happen on {{site_name|your website}}?",
+     "Hi there,\n\nI had a look at {{site_name|your website}} and noticed that {{site_finding}}. "
+     "That means {{customer_impact}}.\n\nWould you like me to send you the short report?\n\nBest regards"),
+    ("Follow-up 1", 72, "Your report for {{site_name|your website}} is ready",
+     "Hi there,\n\nHere is what we found on {{site_name|your website}}, with a screenshot:\n{{site_report_url}}\n\n"
+     "It is free and there is no obligation. Shall we talk it through?\n\nBest regards"),
 ]
+
+
+def site_name(url):
+    """The website as people say it: "https://www.acme.ie/menu" -> "acme.ie"."""
+    return (urlsplit(net.normalize_url(url)).hostname or "").removeprefix("www.")
 
 
 def recipients(session, company_id):
@@ -520,7 +526,7 @@ def draft_campaign(session, name, company_ids, actor, now=None):
             skipped.append((company.name, "nobody who can be emailed (or already in a running campaign)"))
             continue
         variables = {**merge_values(findings), "site_check_code": findings[0]["code"],
-                     "site_report_url": report_url(share(session, company))}
+                     "site_name": site_name(website_of(company)), "site_report_url": report_url(share(session, company))}
         try:
             enroll(session, camp, people[0], variables=variables, actor=actor, steps=steps)
             enrolled += 1

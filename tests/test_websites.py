@@ -267,6 +267,7 @@ def test_draft_campaign_and_withdrawal(db):
     e = db.query(Enrollment).filter_by(campaign_id=camp.id).one()
     ctx = merge.context_for(e, "Sam")
     assert ctx["site_finding"] == "your domain has no DMARC record" and "/t/r/" in ctx["site_report_url"]
+    assert ctx["site_name"] == company.domain
     finish(db, company, "security", [])
     db.refresh(e)
     assert e.send_flag is False
