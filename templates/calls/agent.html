@@ -1,6 +1,22 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, pager, csrf_field %}
 {% block title %}AI agent{% endblock %}
+{% macro planned_row(p) %}<tr>
+          <td>{% if p.person %}<a class="primary" href="{{ url_for('people.detail', person_id=p.person_id) }}">{{ p.person.display_name }}</a>{% else %}<span class="primary">Your phone {{ p.own_phone }}</span>{% endif %}<div class="sub">{{ p.script.name }}</div></td>
+          <td class="nowrap small">{{ p.call_at|dt }}{% set t = there(p) %}{% if t and t.time %}<div class="sub">{{ t.time }} there{% if t.place %}, {{ t.place }}{% endif %}</div>{% endif %}
+            {% if p.status in ('waiting', 'planned') %}{% set f = time_field(p) %}<details class="mt1"><summary>Change time</summary>
+              <form method="post" action="{{ url_for('call_agent.change_time', row_id=p.id) }}" class="stack mt1">{{ csrf_field() }}
+                <input type="datetime-local" name="call_at" value="{{ f.value }}" required aria-label="New time" style="max-width:195px">
+                {% if f.theirs %}<select name="clock" aria-label="Whose time" style="max-width:195px"><option value="theirs">in their time</option><option value="ours">in our time ({{ our_zone }})</option></select>{% endif %}
+                <div><button class="btn btn-sm">Save time</button></div></form></details>{% endif %}</td>
+          <td class="small"><span class="pill nodot {{ {'waiting': 'warn', 'planned': 'info', 'calling': 'info', 'called': 'good', 'failed': 'bad', 'skipped': 'warn'}.get(p.status, '') }}">{{ {'waiting': 'Waiting for their yes', 'planned': 'Planned', 'calling': 'Calling', 'called': 'Called', 'failed': 'Failed', 'skipped': 'Not called', 'cancelled': 'Cancelled'}[p.status] }}</span>
+            {% if p.agent_call and p.agent_call.outcome %}{{ outcomes.get(p.agent_call.outcome) }}{% endif %}{% if p.note %}<div class="sub">{{ p.note }}</div>{% endif %}
+            {% if p.status == 'waiting' %}{% set q = ask(p) %}<div class="sub">{% if q.whatsapp %}<a href="{{ q.whatsapp }}" target="_blank" rel="noopener">Ask on WhatsApp</a>{% else %}Not on WhatsApp: <a href="{{ url_for('people.detail', person_id=p.person_id) }}">ask by email or phone</a>{% endif %}</div>
+            <form method="post" action="{{ url_for('call_agent.agreed', row_id=p.id) }}" class="row mt1">{{ csrf_field() }}
+              <select name="how" aria-label="How {{ p.person.display_name }} agreed" style="width:auto">{% for k, label in said_yes.items() %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select>
+              <button class="btn btn-sm btn-primary" data-confirm="Did {{ p.person.display_name }} say yes to a call by your AI assistant? This is saved as their permission, with your name. {% if p.call_at > now %}The AI calls at the planned time ({{ p.call_at|dt }}).{% else %}The planned time has passed, so the AI calls as soon as it can. If they want another time, change the time first.{% endif %}">They said yes</button></form>{% endif %}</td>
+          <td class="right nowrap">{% if p.status in ('waiting', 'planned') %}<form method="post" action="{{ url_for('call_agent.cancel_plan', row_id=p.id) }}">{{ csrf_field() }}<button class="btn btn-sm">Remove</button></form>
+            {% elif p.agent_call_id %}<a class="btn btn-sm" href="{{ url_for('call_agent.test', call_id=p.agent_call_id) }}">Open</a>{% endif %}</td></tr>{% endmacro %}
 {% block content %}
 <div class="page-head">
   <div><h1>AI agent</h1><div class="sub">Try the AI caller in your browser, then let it phone you, and people who agreed to it.</div></div>
@@ -54,25 +70,18 @@
           <div class="row"><button class="btn btn-primary">Plan calls</button><span class="small muted">Called one after the other, from {{ caller_id }}. People who have not agreed yet go on the list too, and are called once they said yes.</span></div>
         </form>
         {% else %}<p class="small muted">Write a script and set up phone calls first.</p>{% endif %}</div>
-      <div id="planned-list">{% if planned %}
-      <div class="table-wrap mt2"><table class="tbl"><thead><tr><th>Whom</th><th>When</th><th>State</th><th></th></tr></thead><tbody>
-        {% for p in planned %}<tr>
-          <td>{% if p.person %}<a class="primary" href="{{ url_for('people.detail', person_id=p.person_id) }}">{{ p.person.display_name }}</a>{% else %}<span class="primary">Your phone {{ p.own_phone }}</span>{% endif %}<div class="sub">{{ p.script.name }}</div></td>
-          <td class="nowrap small">{{ p.call_at|dt }}{% set t = there(p) %}{% if t and t.time %}<div class="sub">{{ t.time }} there{% if t.place %}, {{ t.place }}{% endif %}</div>{% endif %}
-            {% if p.status in ('waiting', 'planned') %}{% set f = time_field(p) %}<details class="mt1"><summary>Change time</summary>
-              <form method="post" action="{{ url_for('call_agent.change_time', row_id=p.id) }}" class="stack mt1">{{ csrf_field() }}
-                <input type="datetime-local" name="call_at" value="{{ f.value }}" required aria-label="New time" style="max-width:195px">
-                {% if f.theirs %}<select name="clock" aria-label="Whose time" style="max-width:195px"><option value="theirs">in their time</option><option value="ours">in our time ({{ our_zone }})</option></select>{% endif %}
-                <div><button class="btn btn-sm">Save time</button></div></form></details>{% endif %}</td>
-          <td class="small"><span class="pill nodot {{ {'waiting': 'warn', 'planned': 'info', 'calling': 'info', 'called': 'good', 'failed': 'bad', 'skipped': 'warn'}.get(p.status, '') }}">{{ {'waiting': 'Waiting for their yes', 'planned': 'Planned', 'calling': 'Calling', 'called': 'Called', 'failed': 'Failed', 'skipped': 'Not called', 'cancelled': 'Cancelled'}[p.status] }}</span>
-            {% if p.agent_call and p.agent_call.outcome %}{{ outcomes.get(p.agent_call.outcome) }}{% endif %}{% if p.note %}<div class="sub">{{ p.note }}</div>{% endif %}
-            {% if p.status == 'waiting' %}{% set q = ask(p) %}<div class="sub">{% if q.whatsapp %}<a href="{{ q.whatsapp }}" target="_blank" rel="noopener">Ask on WhatsApp</a>{% else %}Not on WhatsApp: <a href="{{ url_for('people.detail', person_id=p.person_id) }}">ask by email or phone</a>{% endif %}</div>
-            <form method="post" action="{{ url_for('call_agent.agreed', row_id=p.id) }}" class="row mt1">{{ csrf_field() }}
-              <select name="how" aria-label="How {{ p.person.display_name }} agreed" style="width:auto">{% for k, label in said_yes.items() %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select>
-              <button class="btn btn-sm btn-primary" data-confirm="Did {{ p.person.display_name }} say yes to a call by your AI assistant? This is saved as their permission, with your name. {% if p.call_at > now %}The AI calls at the planned time ({{ p.call_at|dt }}).{% else %}The planned time has passed, so the AI calls as soon as it can. If they want another time, change the time first.{% endif %}">They said yes</button></form>{% endif %}</td>
-          <td class="right nowrap">{% if p.status in ('waiting', 'planned') %}<form method="post" action="{{ url_for('call_agent.cancel_plan', row_id=p.id) }}">{{ csrf_field() }}<button class="btn btn-sm">Remove</button></form>
-            {% elif p.agent_call_id %}<a class="btn btn-sm" href="{{ url_for('call_agent.test', call_id=p.agent_call_id) }}">Open</a>{% endif %}</td></tr>{% endfor %}
-      </tbody></table></div>{% endif %}</div>
+      <div id="planned-list">
+      {% if upcoming %}<div class="row small mt2" style="padding:0 16px">{% set waiting_n = upcoming|selectattr('status', 'equalto', 'waiting')|list|length %}
+        {% if waiting_n %}<span class="pill nodot warn">{{ waiting_n }} waiting for their yes</span>{% endif %}
+        {% if upcoming|length - waiting_n %}<span class="pill nodot info">{{ upcoming|length - waiting_n }} planned</span>{% endif %}</div>
+      <div class="table-wrap mt1"><table class="tbl"><thead><tr><th>Whom</th><th>When</th><th>State</th><th></th></tr></thead><tbody>
+        {% for p in upcoming %}{{ planned_row(p) }}{% endfor %}
+      </tbody></table></div>
+      {% elif planned %}<p class="small muted" style="padding:12px 16px 0">Nothing planned right now.</p>{% endif %}
+      {% if done %}<details class="fold" style="padding:8px 16px 14px"><summary>Done in the last 7 days ({{ done|length }})</summary>
+        <div class="table-wrap mt1"><table class="tbl"><thead><tr><th>Whom</th><th>When</th><th>State</th><th></th></tr></thead><tbody>
+          {% for p in done %}{{ planned_row(p) }}{% endfor %}
+        </tbody></table></div></details>{% endif %}</div>
     </div>
 
     <form method="post" action="{{ url_for('call_agent.save_hours') }}" class="card card-pad stack" id="hours">{{ csrf_field() }}
@@ -86,14 +95,17 @@
     </form>
 
     <div class="card" id="past">
-      <div class="card-pad" style="padding-bottom:0"><div class="section-title"><h2>Past conversations</h2></div></div>
+      <div class="card-pad" style="padding-bottom:0"><div class="section-title"><h2>Past conversations</h2></div>
+        <div class="tabs" style="margin-bottom:0"><a href="{{ url_for('call_agent.index') }}#past" class="{{ 'active' if not result }}">All<span class="count">{{ all_count }}</span></a>
+          {% for r in results if r.count or r.key == result %}<a href="{{ url_for('call_agent.index', result=r.key) }}#past" class="{{ 'active' if r.key == result }}">{{ r.label }}<span class="count">{{ r.count }}</span></a>{% endfor %}</div></div>
       {% if page.items %}
-      <div class="table-wrap"><table class="tbl"><thead><tr><th>Script</th><th>Result</th><th>Reply wait</th><th>When</th></tr></thead><tbody>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>Whom</th><th>Result</th><th>Length</th><th>When</th></tr></thead><tbody>
         {% for c in page.items %}<tr>
-          <td><a class="primary" href="{{ url_for('call_agent.test', call_id=c.id) }}">{{ c.script.name if c.script else 'Deleted script' }}</a><div class="sub">{% if c.call %}Phone call by {{ 'Claude' if c.by_claude else 'the agent' }} to {{ c.call.person.display_name if c.call.person else c.call.to_number }}{% else %}Test{{ ' as ' ~ c.company.name if c.company }}{% endif %}</div></td>
-          <td class="small">{% if c.status in ('waiting', 'live') %}<span class="pill nodot info">In progress</span>{% else %}<span class="pill nodot {{ 'bad' if c.status == 'failed' else 'good' }}">{{ outcomes.get(c.outcome, 'Failed' if c.status == 'failed' else 'Finished') }}</span>{% endif %}
+          <td><a class="primary" href="{{ url_for('call_agent.test', call_id=c.id) }}">{% if c.call %}{{ c.company.name if c.company and not (c.call.person and c.call.person.first_name) else (c.call.person.display_name if c.call.person else c.call.to_number) }}{% else %}Browser test{% endif %}</a>
+            <div class="sub">{% if c.call %}{{ c.call.to_number }}{% if c.company and c.call.person and c.call.person.first_name %} · {{ c.company.name }}{% endif %} · {{ 'Claude' if c.by_claude else 'the agent' }}{% else %}{{ 'as ' ~ c.company.name if c.company else 'no company' }}{% endif %}{% if c.script %} · {{ c.script.name }}{% endif %}</div></td>
+          <td class="small">{% if c.status in ('waiting', 'live') %}<span class="pill nodot info">In progress</span>{% else %}<span class="pill nodot {{ 'bad' if c.status == 'failed' else 'good' if c.outcome in ('interested', 'callback') else 'warn' if c.outcome in ('voicemail', 'no_answer', 'they_hung_up') else '' }}">{{ outcomes.get(c.outcome, 'Failed' if c.status == 'failed' else 'Finished') }}</span>{% endif %}
             {% if c.summary or c.error %}<div class="sub">{{ (c.summary or c.error)|truncate(110) }}</div>{% endif %}</td>
-          <td class="nowrap small">{% if c.reply_ms is not none %}{{ '%.1f'|format(c.reply_ms / 1000) }} s{% else %}-{% endif %}</td>
+          <td class="nowrap small">{% if c.started_at and c.ended_at %}{% set secs = (c.ended_at - c.started_at).total_seconds()|int %}{{ secs // 60 }}:{{ '%02d'|format(secs % 60) }}{% else %}-{% endif %}</td>
           <td class="nowrap small">{{ c.created_at|dt }}{% if c.user %}<div class="muted">by {{ c.user.label }}</div>{% endif %}</td></tr>{% endfor %}
       </tbody></table></div>
       {{ pager(page, request.args, url_for('call_agent.index')) }}

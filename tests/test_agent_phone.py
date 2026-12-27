@@ -330,6 +330,19 @@ def test_old_recordings_are_deleted(tmp_path, monkeypatch):
     assert sorted(p.name for p in tmp_path.iterdir()) == ["2.wav"]
 
 
+def test_past_conversations_by_result(db, script):  # noqa: F811
+    for outcome in ("voicemail", "voicemail", "interested"):
+        db.add(AgentCall(script_id=script.id, ticket_hash="x", brief="b", voice="Kore", language="en-GB", max_minutes=5,
+                         outcome=outcome, status="completed", summary=f"summary {outcome}", transcript=[], actions=[]))
+    db.commit()
+    app.config["TESTING"] = True
+    c = app.test_client()
+    c.post("/login", data={"username": "admin", "password": "secret"})
+    page = c.get("/calls/agent?result=machine").get_data(as_text=True)
+    assert "summary voicemail" in page and "summary interested" not in page and "Answering machine<span" in page
+    assert "summary interested" in c.get("/calls/agent?result=nonsense").get_data(as_text=True)          # all
+
+
 def test_a_listening_ticket_expires(monkeypatch):
     until = int(time.time()) + 30
     ticket = f"{until}.{agent_phone._seal(7, until)}"

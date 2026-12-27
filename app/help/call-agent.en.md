@@ -71,6 +71,8 @@ Under **Live** at the top of the page you see every AI call while it happens: wh
 
 ## Plan calls to several people
 
+The list shows what is still to come, with how many wait for a yes. Calls made in the last 7 days are under **Done**, folded away. **Past conversations** has tabs by result (spoke with someone, answering machine, no answer, they hung up).
+
 1. Under **Planned calls**, choose the **script** and, if you like, a **time**. Without a time the first call starts in a moment.
 2. Type a name, pick the person, and repeat for everyone you want to call. People who have not agreed to an AI call yet can be picked too: they wait on the list.
    You see where each person is and what time it is there. The place comes from the company in the CRM, or from the phone number when the CRM has none; the time comes from the phone number.

@@ -2,6 +2,7 @@
 import hashlib
 
 from flask import Blueprint, abort, jsonify, redirect, render_template, request, send_file, url_for
+from sqlalchemy import func
 from sqlalchemy.orm import selectinload
 
 from app import config, settings as app_settings
@@ -13,6 +14,12 @@ from app.views.common import actor, current_user, db, err, form_ids, get_or_404,
 
 bp = Blueprint("call_agent", __name__)
 
+# Past conversations by what happened: (key, label, outcomes)
+RESULTS = [("talked", "Spoke with someone", ("interested", "callback", "not_interested", "wrong_person", "do_not_call", "other",
+                                             "time_limit", "hung_up")),
+           ("machine", "Answering machine", ("voicemail",)), ("no_answer", "No answer", ("no_answer",)),
+           ("they_hung_up", "They hung up", ("they_hung_up",)), ("error", "Errors", ("error",))]
+
 
 @bp.route("/calls/agent")
 def index():
@@ -23,13 +30,23 @@ def index():
     tests = (sess.query(AgentCall).options(selectinload(AgentCall.script), selectinload(AgentCall.company),
                                            selectinload(AgentCall.user),
                                            selectinload(AgentCall.call).selectinload(Call.person)).order_by(AgentCall.id.desc()))
+    counts = dict(sess.query(AgentCall.outcome, func.count(AgentCall.id)).group_by(AgentCall.outcome).all())
+    results = [{"key": k, "label": label, "count": sum(counts.get(o, 0) for o in outs)} for k, label, outs in RESULTS]
+    result = request.args.get("result")
+    if chosen := next((outs for k, _, outs in RESULTS if k == result), None):
+        tests = tests.filter(AgentCall.outcome.in_(chosen))
+    else:
+        result = None
+    planned = planned_calls.for_panel(sess)
+    upcoming = [p for p in planned if p.status in planned_calls.OPEN]
     return render_template("calls/agent.html", scripts=sess.query(CallScript).order_by(CallScript.name).all(),
-                           page=paginate(tests, 25), ready=call_agent.configured(), outcomes=call_agent.OUTCOMES,
+                           page=paginate(tests, 25), results=results, result=result, all_count=sum(counts.values()),
+                           upcoming=upcoming, done=[p for p in planned if p not in upcoming], ready=call_agent.configured(), outcomes=call_agent.OUTCOMES,
                            model=config.GEMINI_LIVE_MODEL, script_id=int_arg("script_id"),
                            ws_url=config.CALL_AGENT_WS_URL, ws_port=config.CALL_AGENT_PORT,
                            voice_ready=voice.configured(), own_phones=claude_calls.own_phones(sess), hours=hours, days=claude_calls.DAYS,
                            record_calls=app_settings.load(sess)["ai_call_record"], keep_days=config.RECORDING_DAYS,
-                           caller_id=config.TWILIO_VOICE_FROM, planned=planned_calls.for_panel(sess), ask=planned_calls.ask, now=utcnow(),
+                           caller_id=config.TWILIO_VOICE_FROM, planned=planned, ask=planned_calls.ask, now=utcnow(),
                            our_zone=settings_now()["timezone"],
                            time_field=lambda p: planned_calls.time_field(p, settings_now()), said_yes=planned_calls.SAID_YES,
                            there=lambda p: claude_calls.where(p.person, at=p.call_at, hours=hours) if p.person else None)
