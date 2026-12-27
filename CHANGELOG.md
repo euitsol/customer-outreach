@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Calls per day** for AI calls is set on the AI agent page (*Calling hours*) instead of only in `.env`.
 - **Always listen** on the AI agent page: every call is played live by itself while the page is open.
 - **Recordings of AI phone calls**, on our own server (volume `recordings`), played on the conversation page and deleted
   after 30 days: own phones always, customers only when switched on, and then the agent says so in its first sentence.

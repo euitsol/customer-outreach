@@ -83,8 +83,13 @@ def hours(session):
     """When an AI may call, on the clock of the person called (set on the AI agent page): {days, start, end, text}."""
     s = app_settings.load(session)
     days = sorted({int(d) for d in (s["ai_call_days"] or "").split(",") if d.strip() in set("0123456")})
-    return {"days": days, "start": s["ai_call_start"], "end": s["ai_call_end"],
+    return {"days": days, "start": s["ai_call_start"], "end": s["ai_call_end"], "per_day": per_day(session),
             "text": f"{_days_text(days)}, {s['ai_call_start']} to {s['ai_call_end']}"}
+
+
+def per_day(session):
+    """How many phone calls an AI may place in 24 hours, the agent and Claude together (set on the AI agent page)."""
+    return app_settings.load(session)["ai_calls_per_day"] or config.CLAUDE_CALLS_PER_DAY
 
 
 def _days_text(days):
@@ -96,7 +101,7 @@ def _days_text(days):
     return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]])) if names else "never"
 
 
-def save_hours(session, days, start, end, actor=None, record=None):
+def save_hours(session, days, start, end, actor=None, record=None, per_day=None):
     """No commit."""
     days = sorted({int(d) for d in days if str(d) in set("0123456")})
     if not days:
@@ -110,6 +115,14 @@ def save_hours(session, days, start, end, actor=None, record=None):
     values = {"ai_call_days": ",".join(map(str, days)), "ai_call_start": start, "ai_call_end": end}
     if record is not None:
         values["ai_call_record"] = bool(record)
+    if per_day is not None:
+        try:
+            per_day = int(str(per_day).strip())
+        except ValueError:
+            raise ValueError("Write the calls per day as a number.") from None
+        if not 1 <= per_day <= 1000:
+            raise ValueError("Calls per day must be between 1 and 1000.")
+        values["ai_calls_per_day"] = per_day
     app_settings.save_many(session, values)
     audit.record(session, actor, "update", "settings", "ai_calls", values)
 
@@ -173,8 +186,8 @@ def check_allowed(session, person, number, now=None):
     if busy(session, now):
         raise NotNow("Another AI call is still going on. Wait until it is over, or end it first.")
     today = recent.filter(AgentCall.created_at > now - timedelta(days=1)).with_entities(func.count(AgentCall.id)).scalar()
-    if today >= config.CLAUDE_CALLS_PER_DAY:
-        raise NotNow(f"The limit of {config.CLAUDE_CALLS_PER_DAY} AI calls in 24 hours is reached (CLAUDE_CALLS_PER_DAY).")
+    if today >= (limit := per_day(session)):
+        raise NotNow(f"The limit of {limit} AI calls in 24 hours is reached. Raise it under Calls > AI agent > Calling hours.")
 
 
 def approve(session, person=None, own_phone=None, company=None, actor=None, now=None):

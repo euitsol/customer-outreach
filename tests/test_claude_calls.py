@@ -140,6 +140,18 @@ def test_one_call_at_a_time_and_a_daily_limit(db, script, twilio, monkeypatch):
     monkeypatch.setattr(config, "CLAUDE_CALLS_PER_DAY", 1)
     with pytest.raises(CallBlocked, match="limit of 1"):
         claude_calls.start(db, script, own_phone=OWN)
+    db.rollback()
+    claude_calls.save_hours(db, [0, 1], "09:00", "18:00", per_day="5")                     # set on the AI agent page
+    db.commit()
+    try:
+        assert claude_calls.per_day(db) == 5 and claude_calls.hours(db)["per_day"] == 5
+        claude_calls.start(db, script, own_phone=OWN)
+        with pytest.raises(ValueError, match="between 1 and 1000"):
+            claude_calls.save_hours(db, [0], "09:00", "18:00", per_day="0")
+    finally:
+        db.rollback()
+        app_settings.save_many(db, {"ai_calls_per_day": None, "ai_call_days": "0,1,2,3,4"})
+        db.commit()
 
 
 def test_a_refused_call_leaves_no_trace(db, script, mcp, twilio, monkeypatch):

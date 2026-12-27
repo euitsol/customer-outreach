@@ -44,7 +44,7 @@ advisory lock, so exactly one container migrates) and default rows.
 | `RECORDING_DAYS` | no | Recordings of AI phone calls (volume `recordings`, `/data/recordings` in web and caller) are deleted after this many days (default 30) |
 | `CALL_AGENT_MAX_SESSIONS` | no | Test conversations at the same time (default 3) |
 | `TWILIO_LOW_BALANCE` | no | The AI agent page warns when the Twilio balance is below this (default 10, in the account's currency) |
-| `CLAUDE_CALLS_PER_DAY` | no | Phone calls an AI may place in 24 hours, the agent and Claude together (default 20) |
+| `CLAUDE_CALLS_PER_DAY` | no | Phone calls an AI may place in 24 hours, the agent and Claude together (default 20), until it is set on the AI agent page (*Calling hours*) |
 | `CALL_AGENT_WS_URL` | no | WebSocket address for browsers when it is not `wss://<panel host>/agent-audio` |
 | `MCP_HOST`, `MCP_PORT` | no | MCP bind address (`0.0.0.0:8092` inside the container) |
 | `MCP_ALLOWED_HOSTS` | no | Comma separated Host values for DNS-rebinding protection |

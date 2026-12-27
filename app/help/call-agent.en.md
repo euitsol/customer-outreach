@@ -96,7 +96,7 @@ Press **They said yes** only after a real yes. People who opted out of your emai
 
 ## Set your calling hours
 
-Under **Calling hours** on the AI agent page, tick the days and set the times at which the AI may call people, then press **Save**. At first this is Monday to Friday, 9:00 to 18:00.
+Under **Calling hours** on the AI agent page, tick the days and set the times at which the AI may call people, then press **Save**. At first this is Monday to Friday, 9:00 to 18:00. **Calls per day** is the most AI calls in 24 hours, the agent and Claude together (at first 20); when it is reached, planned calls wait.
 
 * The times count **where the person is**: 9:00 means 9:00 on their clock, not yours.
 * A planned call outside these hours is not lost: it waits for the next open time.

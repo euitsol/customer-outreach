@@ -79,7 +79,8 @@
       <div class="section-title"><h2>Calling hours</h2><span class="small muted">When the AI may call people, on the clock where they are.</span></div>
       <div class="row">{% for d in days %}<label class="check"><input type="checkbox" name="days" value="{{ loop.index0 }}" {{ 'checked' if loop.index0 in hours.days }}><span>{{ d }}</span></label>{% endfor %}</div>
       <div class="row"><label class="field"><span class="lbl">From</span><input type="time" name="start" value="{{ hours.start }}" required></label>
-        <label class="field"><span class="lbl">Until</span><input type="time" name="end" value="{{ hours.end }}" required></label></div>
+        <label class="field"><span class="lbl">Until</span><input type="time" name="end" value="{{ hours.end }}" required></label>
+        <label class="field"><span class="lbl">Calls per day (at most)</span><input type="number" name="per_day" min="1" max="1000" value="{{ hours.per_day }}" required style="max-width:9em"></label></div>
       <label class="check"><input type="checkbox" name="record" value="1" {{ 'checked' if record_calls }}><span>Record calls to customers too. The agent says so in its first sentence ("this call is recorded"). Calls to your own phones are always recorded, without that sentence. Play them on the conversation's page; they are deleted after {{ keep_days }} days.</span></label>
       <div class="row"><button class="btn btn-primary btn-sm">Save</button><span class="small muted">Planned calls outside these hours wait for the next open time. Your own phones can be called at any time.</span></div>
     </form>

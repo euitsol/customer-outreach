@@ -152,7 +152,7 @@ down the answers. "Call my phone with the website review script and pretend I am
   Claude cannot record that permission itself. Do-not-contact rules apply as everywhere.
 * With `own_phone` and a `company_id` you play that customer. Claude knows the email address on file and confirms it
   instead of asking for it.
-* One call at a time, `CLAUDE_CALLS_PER_DAY` in 24 hours. Every call opens with "Hello, this is an AI assistant calling
+* One call at a time, at most the *Calls per day* set on the AI agent page (else `CLAUDE_CALLS_PER_DAY`) in 24 hours. Every call opens with "Hello, this is an AI assistant calling
   for ...", which Claude cannot change.
 * **Expect pauses.** Claude thinks for some seconds before each answer. After about 7 seconds the person hears "One
   moment, please."; after about 27 the call ends with an apology. Keep the chat open until the call is over.

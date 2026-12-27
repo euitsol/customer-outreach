@@ -265,7 +265,7 @@ def save_hours():
     sess, form = db(), request.form
     try:
         claude_calls.save_hours(sess, form.getlist("days"), form.get("start"), form.get("end"), actor(),
-                                record=form.get("record") == "1")
+                                record=form.get("record") == "1", per_day=form.get("per_day"))
         sess.commit()
         ok(f"Saved. The AI calls people {claude_calls.hours(sess)['text']}, on their clock.")
     except ValueError as e:
