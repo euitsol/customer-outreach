@@ -14,7 +14,7 @@ from app.channels import voice
 from app.crm import apikeys, call_agent, claude_calls, people as people_svc
 from app.crm.calls import CallBlocked
 from app.db import SessionLocal
-from app.models import AgentCall, Call, CallScript, Setting
+from app.models import AgentCall, Call, CallScript, Company, Setting
 from app.web import app
 
 OWN = "+353870000001"
@@ -189,6 +189,23 @@ def test_conversation_from_ringing_to_goodbye(db, script, mcp, twilio):
     db.expire_all()
     row = db.get(AgentCall, i)
     assert (row.turn, row.status, row.outcome, row.call.note) == ("over", "completed", "interested", "Wants it.")
+
+
+def test_claude_gets_the_email_of_the_person_or_the_customer_played(db, script, mcp, twilio):
+    c = Company(name="Played", domain="played.example", attributes={})
+    db.add(c)
+    db.flush()
+    people_svc.upsert(db, email="owner@played.example", first_name="Ina")[0].company_id = c.id
+    db.commit()
+    started = mcp("start_ai_call", script_id=script.id, own_phone=OWN, company_id=c.id)
+    assert "I have owner@played.example here" in started["brief"] and "played.example" in started["brief"]
+    db.query(AgentCall).update({"turn": "over"})
+    db.commit()
+    friend = person(db, "mine@ai.example", "+35312345609", "granted")
+    row = claude_calls.start(db, script, person=friend, now=MONDAY_NOON)
+    assert "I have mine@ai.example here" in row.brief
+    with pytest.raises(ValueError, match="own company"):
+        claude_calls.start(db, script, person=friend, company=c, now=MONDAY_NOON)
 
 
 def ring(db, script, *said):

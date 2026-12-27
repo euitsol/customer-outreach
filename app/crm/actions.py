@@ -994,11 +994,13 @@ def _ai_call(fn, *args, **kwargs):
         raise NotFound(str(e)) from None
 
 
-def start_ai_call(session, actor, script_id, person_id=None, own_phone=None, opening=None):
+def start_ai_call(session, actor, script_id, person_id=None, own_phone=None, opening=None, company_id=None):
     """Ring somebody and let Claude talk. What to say and what never to say comes back as `brief`."""
     script = _get(session, CallScript, script_id, "Call script")
     person = _get(session, Person, person_id, "Person") if person_id else None
-    row = _ai_call("start", session, script, person=person, own_phone=own_phone, opening=opening, actor=actor)
+    company = _get(session, Company, company_id, "Company") if company_id else None
+    row = _ai_call("start", session, script, person=person, own_phone=own_phone, opening=opening, company=company,
+                   actor=actor)
     return {"ai_call_id": row.id, "state": "ringing", "calling": row.call.to_number, "max_minutes": row.max_minutes,
             "already_said": row.transcript[0]["text"], "brief": row.brief,
             "next": "Call ai_call_turn without `say` now: it waits until they pick up and answer the opening."}

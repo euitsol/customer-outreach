@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- AI agent and calls by Claude: the agent knows the email address in the CRM and asks whether it is still right, instead
+  of asking for it. With `own_phone`, `start_ai_call` takes a `company_id`: you play that customer.
 - **Claude can make phone calls (MCP)**: `start_ai_call`, `ai_call_turn` and `end_ai_call` ring a number through Twilio and
   let Claude talk, turn by turn, with a call script (`list_call_scripts`, `save_call_script`). Only your own phones and people
   who agreed to phone calls, in working hours where they are; every call says it is an AI. Conversations are under

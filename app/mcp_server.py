@@ -457,14 +457,17 @@ async def save_call_script(ctx: Context, script_id: int | None = None, name: str
 
 @server.tool(annotations=OUTWARD)
 async def start_ai_call(script_id: int, ctx: Context, person_id: int | None = None, own_phone: str | None = None,
-                        opening: str | None = None) -> dict:
+                        opening: str | None = None, company_id: int | None = None) -> dict:
     """Ring somebody by phone from the server; you then hold the conversation with ai_call_turn. Give a person_id (their
     permission for phone calls must be recorded in the CRM, and it must be working hours where they are) or
-    own_phone (one of the team's own numbers from list_call_scripts, any time, to try things out). The call opens with
+    own_phone (one of the team's own numbers from list_call_scripts, any time, to try things out; with company_id
+    the user plays that customer). The call opens with
     "Hello, this is an AI assistant calling for <company>." and the script's opening, or yours (`opening`).
-    Returns `brief`: your instructions for this call, with the confirmed problems of their website. Follow it.
+    Returns `brief`: your instructions for this call, with the email address we have (confirm it, don't ask for it)
+    and the confirmed problems of their website. Follow it.
     Only call when the user asked for this call. Requires the 'send' permission."""
-    return await run(ctx, "send", actions.start_ai_call, script_id, person_id, own_phone, opening)
+    return await run(ctx, "send", actions.start_ai_call, script_id, person_id, own_phone, opening,
+                     company_id)
 
 
 @server.tool(annotations=OUTWARD)

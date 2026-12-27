@@ -137,6 +137,8 @@ down the answers. "Call my phone with the website review script and pretend I am
 * **Who can be called**: your own phones (*Calls > When someone calls*) at any time, and people whose permission for
   phone calls is recorded (person page > Consent > Phone calls > grant), Monday to Friday 9:00 to 18:00 where they are.
   Claude cannot record that permission itself. Do-not-contact rules apply as everywhere.
+* With `own_phone` and a `company_id` you play that customer. Claude knows the email address on file and confirms it
+  instead of asking for it.
 * One call at a time, `CLAUDE_CALLS_PER_DAY` in 24 hours. Every call opens with "Hello, this is an AI assistant calling
   for ...", which Claude cannot change.
 * **Expect pauses.** Claude thinks for some seconds before each answer. After about 7 seconds the person hears "One

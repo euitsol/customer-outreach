@@ -210,7 +210,7 @@
         sub.className = "small muted";
         sub.textContent = f.site + " · " + known;
         li.append(name, sub);
-        const pick = () => { companyId = String(f.id); company.value = f.name; companies.hidden = true; chosen.textContent = f.site + ": " + known; };
+        const pick = () => { companyId = String(f.id); company.value = f.name; companies.hidden = true; chosen.textContent = f.site + ": " + known + ". " + (f.email ? "Email on file: " + f.email : "No email on file, so the agent may ask for one."); };
         li.addEventListener("click", pick);
         li.addEventListener("keydown", e => { if (e.key === "Enter") pick(); });
         companies.append(li);

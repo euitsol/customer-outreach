@@ -15,7 +15,8 @@ from sqlalchemy import func, or_, update
 from app import config
 from app.clock import utcnow
 from app.crm import audit, sitechecks
-from app.models import AgentCall, CallScript, Company, SiteProfile
+from app.models import AgentCall, CallScript, Company, Person, SiteProfile
+from app.services import is_suppressed
 
 VOICES = ["Kore", "Puck", "Zephyr"]
 LANGUAGES = [("en-GB", "English (UK / Ireland)"), ("en-US", "English (US)")]
@@ -142,7 +143,32 @@ _CLAUDE = {"stop": "apologise and call end_ai_call with a goodbye and the outcom
                   "finish with end_ai_call, also when they hang up first."}
 
 
-def build_brief(session, script, company=None, claude=False):
+def email_on_file(session, person=None, company=None):
+    """The address the CRM already has: this person's, else the first usable one at the company. Addresses that
+    bounced or are on the do-not-contact list are no use, so they count as not having one."""
+    people = [person] if person is not None else [] if company is None else (
+        session.query(Person).filter(Person.company_id == company.id).order_by(Person.id).limit(20).all())
+    for p in people:
+        points = sorted((cp for cp in p.contact_points if cp.kind == "email"), key=lambda cp: not cp.is_primary)
+        for cp in points:
+            if cp.status not in ("bounced", "invalid") and not is_suppressed(session, cp.value):
+                return cp.value
+    return None
+
+
+def _known_section(email):
+    """What the agent must not ask for, because we have it."""
+    if not email:
+        return ("- We have no email address for them. Ask for it only when they want something sent, and read it back.\n"
+                "- You have their phone number: you are calling it. Do not ask for it.")
+    return (f"- Email address: {email}\n"
+            "- Never ask what their email address is, even if the script says so. When they want something sent, check "
+            f"the one we have instead, for example: \"I have {email} here, is that still right?\" Say it slowly, with "
+            "\"at\" and \"dot\". Only if they say it is wrong or want another one, take the new one and read it back.\n"
+            "- You have their phone number: you are calling it. Do not ask for it.")
+
+
+def build_brief(session, script, company=None, claude=False, person=None):
     """The agent's instructions for one conversation. The honesty and opt-out rules are always in it, whatever
     the script says. No person's name: imported ones are often wrong, so the agent asks who it is talking to."""
     language = dict(LANGUAGES).get(script.language, script.language)
@@ -168,6 +194,7 @@ def build_brief(session, script, company=None, claude=False):
                         ("If they object", script.objections), ("Never say or offer", script.never_say)):
         if text:
             sections.append(f"# {title}\n{text}")
+    sections.append(f"# What we already know about them\n{_known_section(email_on_file(session, person, company))}")
     sections.append(f"# Their website\n{_website_section(session, company)}")
     sections.append(
         f"# Ending\nWhen the goal is reached or they want to go: {how['end']}")
@@ -193,8 +220,8 @@ def _text(description):
 
 
 TOOLS = [
-    _tool("send_report", "They said yes to receiving the website report. Read the email address back to them first.",
-          ["email"], email=_text("The email address they gave you")),
+    _tool("send_report", "They said yes to receiving the website report. First have them confirm the email address.",
+          ["email"], email=_text("The address they confirmed, or the new one they gave you")),
     _tool("book_callback", "They agreed that a colleague calls them.", ["when"],
           when=_text("Day and time in their words, for example 'Tuesday after 2 pm'"),
           about=_text("What they want to talk about")),

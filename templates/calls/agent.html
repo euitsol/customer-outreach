@@ -49,7 +49,7 @@
       <div class="field"><label class="lbl" for="agent-company">Company you will play (optional)</label>
         <input type="text" id="agent-company" data-el="company" placeholder="Type a company or website" autocomplete="off">
         <ul class="dial-people list-plain" data-el="companies" hidden></ul>
-        <div class="small muted" data-el="chosen" style="margin-top:4px">With a company, the agent knows its website check results.</div></div>
+        <div class="small muted" data-el="chosen" style="margin-top:4px">With a company, the agent knows its website check results and the email address we have.</div></div>
     </div>
     <div class="dial-status mt2" data-el="status" role="status" aria-live="polite">{{ 'Ready' if ready and scripts else 'Not ready yet' }}</div>
     <div class="row dial-actions">
@@ -59,8 +59,8 @@
     </div>
     <div class="agent-talk" data-el="talk" hidden></div>
     <p class="small mt1" data-el="result" hidden><a href="#">See the whole conversation</a></p>
-    <p class="small muted mt2">Nobody is phoned and nothing is sent or changed: when the agent would send a report or book a callback, it is only written down here. Use a headset. The sound goes to Google ({{ model }}); only the text is kept. On Google's free tier they may read and reuse it, so do not mention private details.</p>
+    <p class="small muted mt2">Nobody is phoned and nothing is sent or changed: when the agent would send a report or book a callback, it is only written down here. Use a headset. The sound goes to Google ({{ model }}); only the text is kept. The company's email address is sent along. On Google's free tier they may read and reuse all of this, so do not mention private details.</p>
   </div>
 </div>
 {% endblock %}
-{% block scripts %}{% if ready and scripts %}<script src="{{ url_for('static', filename='agent.js') }}?v=1"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if ready and scripts %}<script src="{{ url_for('static', filename='agent.js') }}?v=2"></script>{% endif %}{% endblock %}

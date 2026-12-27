@@ -31,6 +31,7 @@ def companies():
     if len(term) < 2:
         return jsonify(companies=[])
     return jsonify(companies=[{"id": c.id, "name": c.name, "site": c.domain or c.website,
+                               "email": call_agent.email_on_file(db(), company=c),
                                "problems": p.issue_count if p is not None and p.checked_at else None}
                               for c, p in call_agent.company_search(db(), term)])
 

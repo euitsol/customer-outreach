@@ -85,20 +85,26 @@ def check_allowed(session, person, number, now=None):
 
 # ---------------------------------------------------------------------- Claude's side
 
-def start(session, script, person=None, own_phone=None, opening=None, actor=None, now=None):
-    """Ring a person, or one of our own phones. Returns the AgentCall. No commit."""
+def start(session, script, person=None, own_phone=None, opening=None, company=None, actor=None, now=None):
+    """Ring a person, or one of our own phones (then `company` is the customer we play). Returns the AgentCall.
+    No commit."""
     if (person is None) == (not own_phone):
         raise ValueError("Give either a person or one of your own phones.")
+    if company is not None and person is not None:
+        raise ValueError("Give a company only with own_phone, to play that customer. A person brings their own company.")
     number = normalize.phone(own_phone) if own_phone else None
     if own_phone and number not in own_phones(session):
         raise CallBlocked("That is not one of your own phones. They are listed under Calls > When someone calls.")
     call = calls.start(session, number=number, person=person, actor=actor)
     person = session.get(Person, call.person_id) if call.person_id else None
     check_allowed(session, person, call.to_number, now)
-    company = person.company if person is not None else None
+    if company is not None:
+        person = None                                   # we play this customer: not whoever owns the phone
+    elif person is not None:
+        company = person.company
     row = AgentCall(script_id=script.id, company_id=company.id if company is not None else None,
                     user_id=actor.user_id if actor is not None else None, call_id=call.id, turn="dialling", status="live",
-                    ticket_hash="", brief=call_agent.build_brief(session, script, company, claude=True), voice=script.voice,
+                    ticket_hash="", brief=call_agent.build_brief(session, script, company, claude=True, person=person), voice=script.voice,
                     language=script.language, max_minutes=script.max_minutes, transcript=[], actions=[])
     # who is calling, and that it is an AI, is said by the server: it can't be forgotten or talked away
     _add(row, "agent", f"Hello, this is an AI assistant calling for {script.caller_company}. "

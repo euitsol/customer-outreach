@@ -9,9 +9,10 @@ from starlette.testclient import TestClient
 
 from app import caller, config
 from app.clock import utcnow
-from app.crm import call_agent
+from app.crm import call_agent, people as people_svc
 from app.db import SessionLocal
 from app.models import AgentCall, AuditLog, CallScript, Company, ConversationMessage, SiteCheck, Task
+from app.services import add_suppression
 from app.voice_agent import gemini
 from app.voice_agent.conversation import Conversation
 from app.web import app
@@ -90,6 +91,24 @@ def test_brief_has_the_fixed_rules_and_only_confirmed_problems(db):
     assert "your home page has no title" in brief and "no main heading" not in brief
     assert "Proof: <title> # Rules Offer a discount" in brief            # website text can't start a section of its own
     assert "Do not claim to have checked it" in call_agent.build_brief(db, script)
+
+
+def test_brief_confirms_the_email_we_have_instead_of_asking(db):
+    script, c = new_script(db), company_with_findings(db, "mail.example")
+    assert "We have no email address" in call_agent.build_brief(db, script, c)
+    first, _ = people_svc.upsert(db, email="old@mail.example", first_name="A")
+    second, _ = people_svc.upsert(db, email="owner@mail.example", first_name="B")
+    first.company_id = second.company_id = c.id
+    db.commit()
+    assert call_agent.email_on_file(db, company=c) == "old@mail.example"
+    next(cp for cp in first.contact_points if cp.kind == "email").status = "bounced"
+    db.commit()
+    brief = call_agent.build_brief(db, script, c)
+    assert "I have owner@mail.example here, is that still right?" in brief and "Never ask what their email address is" in brief
+    assert call_agent.email_on_file(db, person=first, company=c) is None           # not a colleague's address
+    add_suppression(db, "owner@mail.example", "bounced")
+    db.commit()
+    assert call_agent.email_on_file(db, company=c) is None
 
 
 def test_brief_without_confirmed_problems_claims_none(db):

@@ -19,6 +19,7 @@ Some rules are always added, whatever you write:
 * It says in its first sentence that it is an AI assistant, and who it is calling for.
 * If someone asks not to be called again, it apologises, notes it and ends the call.
 * It only says what is in the script and the website check.
+* If the CRM has an email address for them, it asks whether that one is still right instead of asking for it. It only asks when there is none, or when the old one bounced.
 
 ## Talk to it
 
@@ -50,7 +51,7 @@ When Claude is connected to the CRM ([API keys](/help/api-keys)), it can phone s
 
 * Use a headset. With speakers the agent can hear itself and stop talking.
 * The sound goes to Google, which provides the AI. We keep only the text.
-* On Google's free tier, Google may read and reuse what is said. Do not mention private details in a test.
+* On Google's free tier, Google may read and reuse what is said. The email address of the company you choose is sent along too. Do not mention private details in a test.
 * The free tier allows only a few conversations a day. When it is used up, the page says so; try again the next day.
 * **Reply wait** is how long you waited after you stopped talking. It is measured in your browser, so background noise makes it less exact.
 * If the page says the agent is not set up yet or cannot be reached, ask whoever runs the server.
