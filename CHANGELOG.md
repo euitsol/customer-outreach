@@ -8,6 +8,11 @@
   reply time are kept; nobody is phoned. New `caller` container (port 8093, WebSocket `/agent-audio`), `GEMINI_API_KEY`,
   migration 0010.
 - Calls page: Mute and Hang up are now hidden until there is a call.
+- **Deliverability** (Outbox > Check deliverability, and *Spam check* on campaign stages, campaign emails and
+  scheduled emails): checks an email before it is sent (SPF, DKIM and DMARC of the sending domain, recent bounces,
+  subject, wording, links, images, size, unsubscribe link) with how to fix each problem. An *inbox test* sends the
+  same email to your own mailboxes and shows where it landed: Inbox, a Gmail tab or Spam. MCP:
+  `check_deliverability`, `send_inbox_test`, `get_inbox_test`. No new table and no outside service gets the email.
 - **Emails planned by Claude (MCP)**: `schedule_email` sends a one-to-one email, text or designed HTML, at a set time
   and can hold it back when the person writes first (follow-ups); `list_`, `update_` and `cancel_scheduled_email`
   manage them, and the Outbox shows them with a Cancel button. Campaigns: `update_campaign` (start time, limit,

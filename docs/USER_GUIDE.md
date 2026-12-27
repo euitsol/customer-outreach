@@ -175,6 +175,9 @@ paused, do-not-contact, or the address being on the do-not-contact list.
 
 - **Overview** tab: a funnel per stage (sent, opened, clicked, replied, failed, waiting) with buttons to
   retry failures, send a stage now, or cancel queued sends.
+- **Spam check** (button on every stage, email and scheduled email; also *Outbox > Check deliverability*): finds what
+  could send the email to spam and how to fix it. *Send inbox test* then sends it to your own mailboxes and shows
+  where it landed. Nobody can see which folder a client's copy went to.
 - **Outbox**: scheduled, queued and failed messages across campaigns (email and WhatsApp; filter by channel).
   One-to-one emails that Claude scheduled are listed on top, with a Cancel button.
 - **Activity**: every email and WhatsApp message sent from anywhere (campaigns and one-to-one from the Inbox, person pages, API); every sent / delivered / opened (read) / clicked / replied / bounced / unsubscribed event, filterable

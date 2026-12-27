@@ -94,6 +94,7 @@
           {% for p in sample %}<option value="{{ p.id }}">{{ p.email }}</option>{% endfor %}
         </select>
         <button type="button" class="btn js-preview" data-url="{{ url_for('campaigns.step_preview', cid=c.id, sid=st.id) }}">Preview</button>
+        {% if c.channel != 'whatsapp' %}<a class="btn" href="{{ url_for('outbox.deliverability', campaign=c.id, stage=st.position) }}" title="Checks the saved text">Spam check</a>{% endif %}
       </div>
       <div class="preview js-preview-out hidden mt2"></div>
     </form>

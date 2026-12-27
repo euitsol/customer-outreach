@@ -26,6 +26,19 @@ Tick rows, then:
 
 Click a message to see exactly what was sent or will be sent.
 
+## Will it land in spam?
+
+Click **Check deliverability** at the top, or **Spam check** on a campaign stage, a campaign email or a scheduled email. Choose a campaign and stage, or paste any email, and click **Check**. Nothing is sent.
+
+* **The email**: subject, wording, links, pictures, size and unsubscribe link.
+* **The sending domain**: SPF, DKIM and DMARC (records that prove the email is really yours) and recent bounces.
+
+**Fix** means solve it before sending, **Improve** means it would help, **Unknown** means it could not be checked right now. Each line says what to do. The records are added where your domain is managed.
+
+**Inbox test** shows where the email really lands. It sends the same email to your own mailboxes, never to clients, and shows *Inbox*, a Gmail tab such as *Promotions*, or *Spam* for each. You need a second mailbox with IMAP under [Mailboxes](/help/mailboxes). A free Gmail address set to **Disabled** works well: nothing is ever sent from it. A mailbox in your own company says little, because providers trust mail inside one company.
+
+No tool can show which folder a client's copy went to, because mail providers don't tell. Use the test as a sign, together with replies and bounces in [Reports](/help/reports).
+
 ## If nothing is being sent
 
 1. On the [Dashboard](/help/dashboard) *System* box: is sending switched off, is SMTP configured, is the worker alive?

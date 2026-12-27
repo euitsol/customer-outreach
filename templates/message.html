@@ -14,7 +14,8 @@
 </div>
 {% else %}
 <div class="page-head"><div><h1>{{ subject or '(no subject)' }}</h1>
-  <div class="sub">To {{ c.email }} · stage {{ m.position }} · {{ pill(m.status) }}{% if m.sent_at %} · sent {{ m.sent_at|dt }}{% endif %}{% if m.mailbox %} · {{ 'from' if m.status == 'sent' else 'will send from' }} {{ m.mailbox.email }}{% endif %}</div></div></div>
+  <div class="sub">To {{ c.email }} · stage {{ m.position }} · {{ pill(m.status) }}{% if m.sent_at %} · sent {{ m.sent_at|dt }}{% endif %}{% if m.mailbox %} · {{ 'from' if m.status == 'sent' else 'will send from' }} {{ m.mailbox.email }}{% endif %}</div></div>
+  <a class="btn" href="{{ url_for('outbox.deliverability', message=m.id) }}">Spam check</a></div>
 <div class="card card-pad" style="max-width:760px">
   {% if not snapshot %}<div class="flash warn mb2"><span>This email hasn't been sent. This is how it would look right now.</span></div>{% endif %}
   <div class="email-body">{{ body }}</div>

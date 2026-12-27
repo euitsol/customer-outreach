@@ -89,6 +89,9 @@ The server must be reachable over HTTPS.
 | `list_scheduled_emails` | read | What is waiting, sent, skipped, failed or cancelled |
 | `update_scheduled_email` | **send** | Change the time, text or conditions of an email that is still waiting |
 | `cancel_scheduled_email` | write | Cancel one that is still waiting |
+| `check_deliverability` | read | Spam check of a campaign stage, a scheduled email or any subject + body: sending domain (SPF, DKIM, DMARC, bounces) and content. Sends nothing |
+| `send_inbox_test` | **send** | Send the same email to your own mailboxes (never to clients) to see where it lands |
+| `get_inbox_test` | read | Per mailbox: inbox, a Gmail tab, spam, still on its way or not arrived, with the receiver's SPF / DKIM / DMARC results |
 | `list_mailboxes` | read | Sending mailboxes with id, status, daily limit, today's limit (warm-up ramp), sent today and warm-up state (no passwords) |
 | `list_warmup_messages` | read | The warm-up message library (new-thread messages and replies) with how often each was used |
 | `create_warmup_messages` | write | Add warm-up messages (`[{kind, subject, body}]`, up to 200, no links). Nothing is sent now |
@@ -119,6 +122,14 @@ Any email body (`send_message`, `schedule_email`, campaign stages, templates) th
 * Merge fields work in campaigns only. One-to-one emails need the final text; `{{...}}` is refused when scheduling.
 * Times are UTC, or carry an offset (`2026-11-03T15:30+06:00`). Results repeat the time in the CRM's timezone.
 
+### Deliverability
+
+* The inbox test needs a second mailbox with IMAP. It may be *Disabled*, so nothing is ever sent from it. A mailbox
+  on another domain (for example a free Gmail address) tells more than one inside your own company.
+* The test sends the exact email, without a [TEST] mark: that would change the result. The unsubscribe link in it
+  does nothing, and opens and clicks are not tracked.
+* Nobody can see in which folder a client's copy landed: mail providers don't report it.
+
 ## 4. Safety model
 
 * **Every request is authenticated** with an API key (HTTP: `Authorization: Bearer`); invalid, expired
@@ -145,6 +156,8 @@ Any email body (`send_message`, `schedule_email`, campaign stages, templates) th
   answer." → `send_test_email`, then `schedule_email` three times (needs `send`).
 * "Add a third follow-up to the Ireland campaign with this design, 5 days after the last one." →
   `get_campaign(include_bodies=true)`, `save_campaign_stage`.
+* "Will stage 1 of the Ireland campaign land in spam? Fix what you find." → `check_deliverability`,
+  `save_campaign_stage`, then `send_inbox_test` and `get_inbox_test` (needs `send`).
 * "Reply to Clare on WhatsApp: yes, the offer runs until Friday." → `get_conversation` (window check),
   `send_message` (needs `send`).
 

@@ -2,13 +2,13 @@ import csv
 import io
 from datetime import datetime, timedelta
 
-from flask import Blueprint, Response, abort, render_template, request
+from flask import Blueprint, Response, abort, redirect, render_template, request, url_for
 from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import selectinload
 
 from app import config, mailboxes, settings as app_settings
 from app.clock import utcnow
-from app.crm import scheduled as scheduled_svc
+from app.crm import deliverability as deliv_svc, scheduled as scheduled_svc
 from app.models import (
     Campaign, CampaignStep, Company, Conversation, ConversationMessage, Enrollment, Event, Mailbox, Message,
     Person, ScheduledEmail,
@@ -180,6 +180,44 @@ def in_campaign(cid):
     camp = get_or_404(Campaign, cid)
     ctx = _outbox_context(camp)
     return render_template("outbox.html", scoped=True, c=camp, steps=steps_of(db(), cid), tab="outbox", **ctx)
+
+
+# ------------------------------------------------------------------ deliverability
+
+@bp.route("/deliverability", methods=["GET", "POST"])
+def deliverability():
+    """Check one email for spam problems, and send it to our own mailboxes to see where it lands."""
+    sess, form = db(), request.values
+    source = {"campaign_id": int_arg("campaign", source=form), "stage": int_arg("stage", 1, form),
+              "message_id": int_arg("message", source=form), "scheduled_id": int_arg("scheduled", source=form),
+              "subject": form.get("subject"), "body": form.get("body"), "mailbox_id": int_arg("mailbox", source=form)}
+    report = mail = None
+    if source["campaign_id"] or source["message_id"] or source["scheduled_id"] or request.method == "POST":
+        try:
+            mail = deliv_svc.load_email(sess, settings_now(), **source)
+            if request.method == "POST" and form.get("action") == "test":
+                token = deliv_svc.start(sess, mail, form_ids("to"), actor())
+                sess.commit()
+                return redirect(url_for("outbox.inbox_test", token=token))
+            report = deliv_svc.check(sess, mail)
+        except (ValueError, deliv_svc.NotFound) as e:
+            sess.rollback()
+            err(str(e))
+    return render_template(
+        "deliverability.html", source=source, report=report, result=None, recent=deliv_svc.recent(sess),
+        campaigns=(sess.query(Campaign).filter(Campaign.channel != "whatsapp", Campaign.status != "archived")
+                   .order_by(Campaign.name).all()),
+        boxes=mailboxes.usable(sess), sender=mail["mailbox"] if mail else None,
+        inboxes=deliv_svc.receivers(sess, mail["mailbox"] if mail else None))
+
+
+@bp.route("/deliverability/<token>")
+def inbox_test(token):
+    try:
+        result = deliv_svc.result(db(), token)
+    except deliv_svc.NotFound:
+        abort(404)
+    return render_template("deliverability.html", result=result, report=None)
 
 
 @bp.route("/outbox/action", methods=["POST"])

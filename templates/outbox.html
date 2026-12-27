@@ -5,7 +5,8 @@
 {% if scoped %}
   {% include "campaigns/_head.html" %}
 {% else %}
-<div class="page-head"><div><h1>Outbox</h1><div class="sub">What's scheduled, queued and failed across your campaigns.</div></div></div>
+<div class="page-head"><div><h1>Outbox</h1><div class="sub">What's scheduled, queued and failed across your campaigns.</div></div>
+  <a class="btn" href="{{ url_for('outbox.deliverability') }}">Check deliverability</a></div>
 {% endif %}
 
 {% set base_url = url_for('outbox.in_campaign', cid=c.id) if scoped else url_for('outbox.index') %}
@@ -42,7 +43,7 @@
         <td style="max-width:420px">{{ e.subject or 'Reply in the current thread' }}<div class="sub">{{ e.body|email_text|truncate(140) }}</div></td>
         <td class="nowrap">{{ e.send_at|dt }}<div class="sub">{% if e.only_if_no_reply %}only if they haven't replied{% endif %}</div></td>
         <td>{{ pill(e.status) }}<div class="sub">{{ e.error or ('by ' ~ e.created_by if e.created_by else '') }}</div></td>
-        <td class="right">{% if e.status == 'scheduled' %}<form method="post" action="{{ url_for('outbox.cancel_scheduled', sid=e.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm" data-confirm="Cancel this email? It will not be sent.">Cancel</button></form>{% endif %}</td>
+        <td class="right nowrap"><a class="btn btn-sm" href="{{ url_for('outbox.deliverability', scheduled=e.id) }}">Spam check</a>{% if e.status == 'scheduled' %} <form style="display:inline" method="post" action="{{ url_for('outbox.cancel_scheduled', sid=e.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm" data-confirm="Cancel this email? It will not be sent.">Cancel</button></form>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>

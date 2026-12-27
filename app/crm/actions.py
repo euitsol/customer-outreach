@@ -8,6 +8,7 @@ and returns plain JSON-able data. They raise:
 The caller commits.
 """
 import re
+import time
 from datetime import datetime, timezone
 
 from sqlalchemy import and_, exists, func, or_
@@ -18,8 +19,8 @@ from app.channels import whatsapp
 from app.clock import utcnow
 from app.crm import (
     activities as activities_svc, companies as companies_svc, conversations as conv_svc,
-    custom_fields as cf_svc, deals as deals_svc, normalize, people as people_svc, scheduled as scheduled_svc,
-    serialize as ser,
+    custom_fields as cf_svc, deals as deals_svc, deliverability as deliv_svc, normalize, people as people_svc,
+    scheduled as scheduled_svc, serialize as ser,
 )
 from app.models import (
     Activity, Campaign, Company, Conversation, ConversationMessage, Deal, Enrollment, Mailbox, Person, Pipeline,
@@ -920,6 +921,45 @@ def send_test_email(session, actor, to_email, campaign_id=None, stage=1, subject
         raise ValueError(f"Delivery failed: {e}")
     audit.record(session, actor, "send_test", "campaign" if campaign_id else "email", campaign_id, {"to": to})
     return {"sent": True, "to": to, "merge_fields_filled_with": filled_with}
+
+
+# ---------------------------------------------------------------------- deliverability
+
+def _email_to_check(session, campaign_id, stage, scheduled_id, subject, body, mailbox_id):
+    try:
+        return deliv_svc.load_email(session, app_settings.load(session), campaign_id=campaign_id, stage=stage,
+                                    scheduled_id=scheduled_id, subject=subject, body=body,
+                                    mailbox_id=_mailbox_id(mailbox_id))
+    except deliv_svc.NotFound as e:
+        raise NotFound(str(e))
+
+
+def check_deliverability(session, campaign_id=None, stage=1, scheduled_id=None, subject=None, body=None, mailbox_id=None):
+    """Sending domain (SPF, DKIM, DMARC, bounces) and content of one email. Nothing is sent."""
+    return deliv_svc.check(session, _email_to_check(session, campaign_id, stage, scheduled_id, subject, body, mailbox_id))
+
+
+def send_inbox_test(session, actor, campaign_id=None, stage=1, scheduled_id=None, subject=None, body=None,
+                    mailbox_id=None, to_mailbox_ids=None):
+    """Send the email to our own mailboxes to see where it lands."""
+    mail = _email_to_check(session, campaign_id, stage, scheduled_id, subject, body, mailbox_id)
+    token = deliv_svc.start(session, mail, to_mailbox_ids, actor)
+    return {"test_id": token, "email": mail["label"], "from": mail["mailbox"].email,
+            "next": "Call get_inbox_test with this test_id in about 20 seconds."}
+
+
+def get_inbox_test(session, test_id, wait_seconds=25):
+    """Where the test emails landed; waits a little while some are still on their way."""
+    end = time.monotonic() + wait_seconds
+    while True:
+        try:
+            out = deliv_svc.result(session, test_id)
+        except deliv_svc.NotFound as e:
+            raise NotFound(str(e))
+        if not out["waiting"] or time.monotonic() + 5 > end:
+            return out
+        session.rollback()                    # don't hold a database transaction while waiting
+        time.sleep(5)
 
 
 # ---------------------------------------------------------------------- WhatsApp templates (Twilio)

@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pill, csrf_field %}
+{% block title %}Deliverability{% endblock %}
+{% set LEVEL = {'bad': ('bad', 'Fix'), 'warn': ('warn', 'Improve'), 'unknown': ('skipped', 'Unknown'), 'ok': ('good', 'OK')} %}
+{% set PLACE = {'inbox': ('good', 'Inbox'), 'promotions': ('warn', 'Promotions tab'), 'social': ('warn', 'Social tab'),
+  'updates': ('info', 'Updates tab'), 'forums': ('info', 'Forums tab'), 'spam': ('bad', 'Spam'), 'other': ('info', 'Other folder'),
+  'waiting': ('scheduled', 'On its way'), 'missing': ('bad', 'Not arrived'), 'error': ('bad', 'Error')} %}
+{% macro findings(title, rows) -%}
+<div class="card mt2">
+  <div class="card-head"><h2>{{ title }}</h2></div>
+  <div class="table-wrap"><table class="tbl"><tbody>
+  {% for level in ('bad', 'warn', 'unknown', 'ok') %}{% for f in rows if f.level == level %}
+    <tr><td class="nowrap" style="width:90px">{{ pill(LEVEL[level][0], LEVEL[level][1]) }}</td>
+      <td><b>{{ f.title }}</b><div class="small" style="overflow-wrap:anywhere">{{ f.detail }}</div>{% if f.fix %}<div class="small muted">{{ f.fix }}</div>{% endif %}</td></tr>
+  {% endfor %}{% endfor %}
+  </tbody></table></div>
+</div>
+{%- endmacro %}
+{% macro auth(v) -%}{% if v %}{{ pill('good' if v == 'pass' else 'bad', v) }}{% else %}<span class="muted">-</span>{% endif %}{%- endmacro %}
+
+{% block content %}
+{% if result %}
+<div class="crumbs"><a href="{{ url_for('outbox.deliverability') }}">Deliverability</a> / Inbox test</div>
+<div class="page-head"><div><h1>{{ result.subject or '(no subject)' }}</h1><div class="sub">{{ result.email }}, sent from {{ result['from'] }}</div></div>
+  <a class="btn" href="{{ url_for('outbox.inbox_test', token=result.test_id) }}">Look again</a></div>
+{% if result.waiting %}<div class="banner">Some emails are still on their way. This page looks again every 10 seconds.</div>
+<script>setTimeout(function () { location.reload(); }, 10000);</script>{% endif %}
+<div class="card">
+  <div class="table-wrap"><table class="tbl">
+    <thead><tr><th>Mailbox</th><th>Landed in</th><th>SPF</th><th>DKIM</th><th>DMARC</th><th>Spam score</th></tr></thead>
+    <tbody>
+    {% for r in result.results %}
+      <tr><td>{{ r.mailbox }}{% if r.same_domain %}<div class="sub">same company as the sender: says little about clients</div>{% endif %}</td>
+        <td>{{ pill(*PLACE[r.placement]) }}<div class="sub">{{ r.error or r.folder or '' }}</div></td>
+        <td>{{ auth(r.spf) }}</td><td>{{ auth(r.dkim) }}</td><td>{{ auth(r.dmarc) }}</td><td>{{ r.spam_score or '-' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+<p class="small muted mt2">This shows where the email landed in your own mailboxes. No mail provider reports the folder at a client, so use it as a sign, together with replies and bounces in <a href="{{ url_for('reports.index') }}">Reports</a>.</p>
+{% else %}
+<div class="page-head"><div><h1>Deliverability</h1><div class="sub">Check an email for spam problems, then send it to your own mailboxes to see where it lands.</div></div></div>
+
+<form method="post" action="{{ url_for('outbox.deliverability') }}" class="card card-pad">{{ csrf_field() }}
+  {% if source.message_id %}<input type="hidden" name="message" value="{{ source.message_id }}">{% endif %}
+  {% if source.scheduled_id %}<input type="hidden" name="scheduled" value="{{ source.scheduled_id }}">{% endif %}
+  {% if source.message_id or source.scheduled_id %}
+  <p><b>{{ report.email if report else 'This email' }}</b> <a class="small" href="{{ url_for('outbox.deliverability') }}">check another email</a></p>
+  {% else %}
+  <div class="form-grid">
+    <label class="field"><span class="lbl">Campaign</span><select name="campaign"><option value="">None: use the text below</option>
+      {% for c in campaigns %}<option value="{{ c.id }}" {{ 'selected' if source.campaign_id == c.id }}>{{ c.name }}</option>{% endfor %}</select></label>
+    <label class="field"><span class="lbl">Stage</span><input type="number" name="stage" min="1" max="12" value="{{ source.stage or 1 }}"></label>
+  </div>
+  <details class="fold mt2" {{ 'open' if not source.campaign_id }}>
+    <summary>Or paste an email (text or HTML)</summary>
+    <label class="field"><span class="lbl">Subject</span><input type="text" name="subject" value="{{ source.subject or '' }}"></label>
+    <label class="field"><span class="lbl">Email body</span><textarea name="body" rows="8">{{ source.body or '' }}</textarea></label>
+  </details>
+  {% endif %}
+  <label class="field mt2" style="max-width:420px"><span class="lbl">Send from</span><select name="mailbox"><option value="">Automatic</option>
+    {% for m in boxes %}<option value="{{ m.id }}" {{ 'selected' if source.mailbox_id == m.id }}>{{ m.email }}</option>{% endfor %}</select></label>
+  <div class="form-actions"><button class="btn btn-primary" name="action" value="check">Check</button></div>
+  {% if report %}
+  <details class="fold mt2" open>
+    <summary>Inbox test: see where it lands</summary>
+    {% if inboxes %}
+    <p class="small muted">Sends this exact email from {{ sender.email }} to the mailboxes ticked here, never to clients.</p>
+    {% for m in inboxes %}<label class="check"><input type="checkbox" name="to" value="{{ m.id }}" {{ 'checked' if loop.index <= 8 }}><span>{{ m.email }}</span></label>{% endfor %}
+    <div class="form-actions"><button class="btn" name="action" value="test" data-once="1">Send inbox test</button></div>
+    {% else %}
+    <p class="small muted">You need a second mailbox with IMAP to receive the test. Add one under <a href="{{ url_for('workspace.mailboxes') }}">Mailboxes</a>, for example a free Gmail address, and set it to Disabled so nothing is ever sent from it.</p>
+    {% endif %}
+  </details>
+  {% endif %}
+</form>
+
+{% if report %}
+<div class="banner mt2 {{ 'bad' if report.verdict == 'Fix before sending' }}"><b>{{ report.verdict }}</b> · {{ report.subject or '(no subject)' }} · from {{ report['from'] }}</div>
+{{ findings('The email', report.content) }}
+{{ findings('The sending domain', report.sender) }}
+{% endif %}
+
+{% if recent %}
+<div class="card mt2"><div class="card-head"><h2>Recent inbox tests</h2></div>
+  <div class="table-wrap"><table class="tbl"><tbody>
+  {% for r in recent %}<tr><td><a class="primary" href="{{ url_for('outbox.inbox_test', token=r.entity_id) }}">{{ r.changes.subject or '(no subject)' }}</a><div class="sub">{{ r.changes.email }}</div></td>
+    <td>{{ r.changes['from'] }}</td><td class="nowrap muted">{{ r.created_at|dt }}</td></tr>{% endfor %}
+  </tbody></table></div></div>
+{% endif %}
+{% endif %}
+{% endblock %}

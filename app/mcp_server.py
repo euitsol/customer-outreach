@@ -39,6 +39,8 @@ Working rules:
   the same email to many people: `create_campaign` with stages, `enroll_in_campaign`, then `set_campaign_status`.
 - Designed HTML emails: start the body with <table>, <div>, <html> or <!doctype html>, use inline styles,
   tables for layout, images by https URL and a width of about 600px. Send the user a `send_test_email` first.
+- Before an important email or a campaign start, run `check_deliverability` and fix what it reports as "bad";
+  `send_inbox_test` then shows where the email really lands (Inbox, Promotions, Spam) in the user's own mailboxes.
 - WhatsApp only allows free text within 24 hours of the person's last message; otherwise use an
   approved template (`template` argument). `get_conversation` tells you whether the window is open.
 - Dates/times are ISO 8601 in UTC (e.g. 2026-11-03T09:30), or with an offset (2026-11-03T15:30+06:00). The user
@@ -424,6 +426,43 @@ async def set_campaign_status(campaign_id: int, status: str, ctx: Context) -> di
     """Start (status="active"), pause or archive a campaign. Starting it sends real emails to everyone
     enrolled - only do this when the user explicitly asks. Requires the 'send' permission."""
     return await run(ctx, "send", actions.set_campaign_state, campaign_id, status)
+
+
+# ---------------------------------------------------------------------- deliverability
+
+LOOKUP = ToolAnnotations(readOnlyHint=True, openWorldHint=True)
+
+
+@server.tool(annotations=LOOKUP)
+async def check_deliverability(ctx: Context, campaign_id: int | None = None, stage: int = 1,
+                               scheduled_id: int | None = None, subject: str | None = None, body: str | None = None,
+                               mailbox_id: int | None = None) -> dict:
+    """Check one email for spam problems without sending anything: the sending domain (SPF, DKIM, DMARC, recent
+    bounces) and the content (subject, wording, links, images, size, unsubscribe link). Give a campaign_id + stage,
+    a scheduled_id (list_scheduled_emails), or subject + body. mailbox_id: the mailbox it goes out from.
+    Each finding has level bad | warn | unknown | ok, what was found, and how to fix it. It can't promise the inbox:
+    use send_inbox_test to see where the email really lands."""
+    return await run(ctx, "read", actions.check_deliverability, campaign_id, stage, scheduled_id, subject, body, mailbox_id)
+
+
+@server.tool(annotations=OUTWARD)
+async def send_inbox_test(ctx: Context, campaign_id: int | None = None, stage: int = 1, scheduled_id: int | None = None,
+                          subject: str | None = None, body: str | None = None, mailbox_id: int | None = None,
+                          to_mailbox_ids: list[int] | None = None) -> dict:
+    """Send the exact email to the user's OWN mailboxes in the CRM (never to clients) to see where it lands. Same
+    choice of email as check_deliverability. to_mailbox_ids: which mailboxes receive it (default: all others that
+    have IMAP, at most 8). Then call get_inbox_test with the returned test_id. Requires the 'send' permission."""
+    return await run(ctx, "send", actions.send_inbox_test, campaign_id, stage, scheduled_id, subject, body, mailbox_id,
+                     to_mailbox_ids)
+
+
+@server.tool(annotations=LOOKUP)
+async def get_inbox_test(test_id: str, ctx: Context) -> dict:
+    """Result of send_inbox_test, per mailbox: placement (inbox | promotions | social | updates | forums | spam | other |
+    waiting | missing | error) and what the receiving server says about SPF, DKIM and DMARC. Waits up to 25 seconds
+    for late emails; if some are still "waiting", call it again. same_domain=true results say little about clients:
+    providers trust mail inside one company. This covers the user's own mailboxes, not each client's."""
+    return await run(ctx, "read", actions.get_inbox_test, test_id)
 
 
 # ---------------------------------------------------------------------- website checks

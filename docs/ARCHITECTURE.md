@@ -37,6 +37,8 @@ app/
   sender.py            render + send one campaign stage, bounce handling, link into the inbox
   merge.py             {{merge_fields}} context (person, company, custom fields, campaign variables)
   queries.py           list filters and statistics for campaign pages
+  spamcheck.py         spam check of one email: sending domain DNS + content rules (no DB); `crm/deliverability.py`
+                       picks the email and runs inbox tests (send to our own mailboxes, look in their IMAP folders)
   reports.py           email report: counts per mailbox / campaign / day (page in views/reports.py)
   importer.py          CSV/XLSX parsing, column mapping, campaign or CRM-only import, export
   sitecheck/           website checkers (no DB): net (public addresses only), page, checks, speed, browser,
