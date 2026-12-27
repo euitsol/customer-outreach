@@ -505,6 +505,14 @@ async def list_planned_calls(ctx: Context, status: str = "planned", limit: int =
     return await run(ctx, "read", actions.list_planned_calls, status, limit)
 
 
+@server.tool(annotations=OUTWARD)
+async def reschedule_planned_call(planned_call_id: int, call_at: str, ctx: Context) -> dict:
+    """Give a planned or waiting call another time, for example the one the person proposed. call_at: ISO 8601, UTC or
+    with an offset; it must be working hours where they are. Whoever has not agreed yet stays `waiting`. Tell the user the
+    new time as `their_time` and `call_at_local`. Requires the 'send' permission."""
+    return await run(ctx, "send", actions.reschedule_planned_call, planned_call_id, call_at)
+
+
 @server.tool(annotations=WRITE)
 async def cancel_planned_call(planned_call_id: int, ctx: Context) -> dict:
     """Take a call off the list, planned or waiting, that has not started."""

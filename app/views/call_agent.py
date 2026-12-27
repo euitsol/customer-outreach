@@ -27,7 +27,9 @@ def index():
                            model=config.GEMINI_LIVE_MODEL, script_id=int_arg("script_id"),
                            ws_url=config.CALL_AGENT_WS_URL, ws_port=config.CALL_AGENT_PORT,
                            voice_ready=voice.configured(), own_phones=claude_calls.own_phones(sess), hours=claude_calls.HOURS,
-                           caller_id=config.TWILIO_VOICE_FROM, planned=planned_calls.for_panel(sess), ask=planned_calls.ask, said_yes=planned_calls.SAID_YES,
+                           caller_id=config.TWILIO_VOICE_FROM, planned=planned_calls.for_panel(sess), ask=planned_calls.ask, now=utcnow(),
+                           our_zone=settings_now()["timezone"],
+                           time_field=lambda p: planned_calls.time_field(p, settings_now()), said_yes=planned_calls.SAID_YES,
                            there=lambda p: claude_calls.where(p.person, at=p.call_at) if p.person else None)
 
 
@@ -149,7 +151,7 @@ def live():
     if also is not None and also not in rows:
         rows.append(also)
     recent = sess.query(AgentCall.id, AgentCall.status, AgentCall.outcome).order_by(AgentCall.id.desc()).limit(25).all()
-    plans = sess.query(PlannedCall.id, PlannedCall.status, PlannedCall.note).order_by(PlannedCall.id.desc()).limit(100).all()
+    plans = sess.query(PlannedCall.id, PlannedCall.status, PlannedCall.note, PlannedCall.call_at).order_by(PlannedCall.id.desc()).limit(100).all()
     stamp = hashlib.sha256(repr((recent, plans)).encode()).hexdigest()[:16]
     return jsonify(calls=[_live_view(r) for r in rows], stamp=stamp)
 
@@ -201,6 +203,23 @@ def agreed(row_id):
         planned_calls.agreed(sess, row, request.form.get("how"), actor())
         sess.commit()
         ok(f"Saved. The AI agent will call {row.person.display_name}, in working hours where they are.")
+    except ValueError as e:
+        sess.rollback()
+        err(str(e))
+    return redirect(url_for("call_agent.index") + "#planned")
+
+
+@bp.route("/calls/agent/plan/<int:row_id>/time", methods=["POST"])
+def change_time(row_id):
+    """Another time for a call on the list, typed in their time or in ours."""
+    sess, form = db(), request.form
+    row = get_or_404(PlannedCall, row_id)
+    try:
+        when = (planned_calls.from_their_time(row, form.get("call_at")) if form.get("clock") == "theirs"
+                else app_settings.parse_local_input(form.get("call_at"), settings_now()))
+        planned_calls.reschedule(sess, row, when, actor())
+        sess.commit()
+        ok("Time changed." + (" The call still waits for their yes." if row.status == "waiting" else ""))
     except ValueError as e:
         sess.rollback()
         err(str(e))

@@ -8,7 +8,7 @@ Somebody who has not agreed to AI calls can be on the list too, as `waiting`: we
 before their yes is recorded (`agreed`, or on their page). Their call then becomes `planned`.
 """
 import traceback
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 import phonenumbers
@@ -41,10 +41,8 @@ def create(session, script, people=(), own_phone=None, company=None, call_at=Non
         raise ValueError("Choose at least one person, or one of your own phones.")
     if len(people) > MAX_PEOPLE:
         raise ValueError(f"At most {MAX_PEOPLE} people at once.")
-    if call_at is not None and call_at < now - timedelta(minutes=1):
-        raise ValueError("That time has passed.")
-    if call_at is not None and call_at > now + MAX_AHEAD:
-        raise ValueError(f"Calls can be planned at most {MAX_AHEAD.days} days ahead.")
+    if call_at is not None:
+        _check_time(call_at, now)
     when, problems = call_at or now, []
     if own_phone:
         own_phone = normalize.phone(own_phone)
@@ -68,6 +66,13 @@ def create(session, script, people=(), own_phone=None, company=None, call_at=Non
         audit.record(session, actor, "plan", "planned_call", row.id, {"person_id": row.person_id, "own_phone": row.own_phone,
                                                                       "script": script.name, "call_at": when})
     return rows
+
+
+def _check_time(call_at, now):
+    if call_at < now - timedelta(minutes=1):
+        raise ValueError("That time has passed.")
+    if call_at > now + MAX_AHEAD:
+        raise ValueError(f"Calls can be planned at most {MAX_AHEAD.days} days ahead.")
 
 
 def _check(session, person, when):
@@ -154,6 +159,46 @@ def cancel(session, row, actor=None):
         raise ValueError(f"This call can't be cancelled any more: it is {row.status}.")
     audit.record(session, actor, "cancel", "planned_call", row.id, {"person_id": row.person_id})
     return row
+
+
+def reschedule(session, row, call_at, actor=None, now=None):
+    """Another time for a call that has not started; one that waits for a yes keeps waiting. No commit."""
+    if call_at is None:
+        raise ValueError("Write the new time as date and hour.")
+    _check_time(call_at, now or utcnow())
+    if row.person is not None:
+        claude_calls.check_hours(normalize.phone(calls.number_for(row.person)), call_at)
+    before = row.call_at
+    if not any(_change(session, row, {"call_at": call_at, "note": None}, was=s) for s in ("waiting", "planned")):
+        raise ValueError(f"The time can't be changed any more: this call is {row.status}.")
+    audit.record(session, actor, "reschedule", "planned_call", row.id, {"person_id": row.person_id, "from": before, "to": call_at})
+    return row
+
+
+def their_zone(row, at=None):
+    """The time zone of the person to call, None for our own phone and when their number doesn't tell."""
+    number = normalize.phone(calls.number_for(row.person)) if row.person is not None else None
+    return claude_calls.zone(number, at or row.call_at) if number else None
+
+
+def from_their_time(row, typed):
+    """What was typed in a date and time field, as the clock shows it where the person is -> naive UTC, or None."""
+    try:
+        local = datetime.strptime((typed or "").strip(), "%Y-%m-%dT%H:%M")
+    except ValueError:
+        return None
+    tz = their_zone(row, local)
+    if tz is None:
+        raise ValueError("Their time zone is not known: give the time in yours.")
+    return local.replace(tzinfo=tz).astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def time_field(row, settings):
+    """How the page asks for another time: {value, theirs}. theirs: their clock differs from ours, so both are offered."""
+    tz, ours = their_zone(row), app_settings.to_local(row.call_at, settings)
+    there = row.call_at.replace(tzinfo=timezone.utc).astimezone(tz) if tz else ours
+    theirs = there.utcoffset() != ours.utcoffset()
+    return {"value": (there if theirs else ours).strftime("%Y-%m-%dT%H:%M"), "theirs": theirs}
 
 
 def query(session, status=None):

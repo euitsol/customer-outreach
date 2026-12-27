@@ -61,13 +61,16 @@
 
   /* Planned calls and past conversations: take the fresh lists out of the same page; what is typed in forms stays. */
   async function renew() {
+    const list = document.getElementById("planned-list");
+    if (list && list.querySelector("details[open]")) return false;        // a new time is being typed: renew afterwards
     const resp = await fetch(location.href, { credentials: "same-origin" });
-    if (!resp.ok) return;
+    if (!resp.ok) return false;
     const fresh = new DOMParser().parseFromString(await resp.text(), "text/html");
     ["planned-list", "past"].forEach(id => {
       const now = document.getElementById(id), then = fresh.getElementById(id);
       if (now && then) now.replaceWith(document.importNode(then, true));
     });
+    return true;
   }
 
   async function ask() {
@@ -85,8 +88,7 @@
         if (running.length && !only) watching = running[0].id;
         note.textContent = running.length ? "" : only ? note.textContent : idle;
         if (only && calls.some(c => c.transcript.length)) note.textContent = "";
-        if (stamp !== null && stamp !== got.stamp && !only) await renew();
-        stamp = got.stamp;
+        if (stamp === null || stamp === got.stamp || only || await renew()) stamp = got.stamp;
         wait = running.length ? 1500 : 3000;
       } catch (e) { note.textContent = "The live view lost its connection; trying again…"; }
     }

@@ -54,13 +54,18 @@
       <div class="table-wrap mt2"><table class="tbl"><thead><tr><th>Whom</th><th>When</th><th>State</th><th></th></tr></thead><tbody>
         {% for p in planned %}<tr>
           <td>{% if p.person %}<a class="primary" href="{{ url_for('people.detail', person_id=p.person_id) }}">{{ p.person.display_name }}</a>{% else %}<span class="primary">Your phone {{ p.own_phone }}</span>{% endif %}<div class="sub">{{ p.script.name }}</div></td>
-          <td class="nowrap small">{{ p.call_at|dt }}{% set t = there(p) %}{% if t and t.time %}<div class="sub">{{ t.time }} there{% if t.place %}, {{ t.place }}{% endif %}</div>{% endif %}</td>
+          <td class="nowrap small">{{ p.call_at|dt }}{% set t = there(p) %}{% if t and t.time %}<div class="sub">{{ t.time }} there{% if t.place %}, {{ t.place }}{% endif %}</div>{% endif %}
+            {% if p.status in ('waiting', 'planned') %}{% set f = time_field(p) %}<details class="mt1"><summary>Change time</summary>
+              <form method="post" action="{{ url_for('call_agent.change_time', row_id=p.id) }}" class="stack mt1">{{ csrf_field() }}
+                <input type="datetime-local" name="call_at" value="{{ f.value }}" required aria-label="New time" style="max-width:195px">
+                {% if f.theirs %}<select name="clock" aria-label="Whose time" style="max-width:195px"><option value="theirs">in their time</option><option value="ours">in our time ({{ our_zone }})</option></select>{% endif %}
+                <div><button class="btn btn-sm">Save time</button></div></form></details>{% endif %}</td>
           <td class="small"><span class="pill nodot {{ {'waiting': 'warn', 'planned': 'info', 'calling': 'info', 'called': 'good', 'failed': 'bad', 'skipped': 'warn'}.get(p.status, '') }}">{{ {'waiting': 'Waiting for their yes', 'planned': 'Planned', 'calling': 'Calling', 'called': 'Called', 'failed': 'Failed', 'skipped': 'Not called', 'cancelled': 'Cancelled'}[p.status] }}</span>
             {% if p.agent_call and p.agent_call.outcome %}{{ outcomes.get(p.agent_call.outcome) }}{% endif %}{% if p.note %}<div class="sub">{{ p.note }}</div>{% endif %}
             {% if p.status == 'waiting' %}{% set q = ask(p) %}<div class="sub">{% if q.whatsapp %}<a href="{{ q.whatsapp }}" target="_blank" rel="noopener">Ask on WhatsApp</a>{% else %}Not on WhatsApp: <a href="{{ url_for('people.detail', person_id=p.person_id) }}">ask by email or phone</a>{% endif %}</div>
             <form method="post" action="{{ url_for('call_agent.agreed', row_id=p.id) }}" class="row mt1">{{ csrf_field() }}
               <select name="how" aria-label="How {{ p.person.display_name }} agreed" style="width:auto">{% for k, label in said_yes.items() %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select>
-              <button class="btn btn-sm btn-primary" data-confirm="Did {{ p.person.display_name }} say yes to a call by your AI assistant? This is saved as their permission, with your name.">They said yes</button></form>{% endif %}</td>
+              <button class="btn btn-sm btn-primary" data-confirm="Did {{ p.person.display_name }} say yes to a call by your AI assistant? This is saved as their permission, with your name. {% if p.call_at > now %}The AI calls at the planned time ({{ p.call_at|dt }}).{% else %}The planned time has passed, so the AI calls as soon as it can. If they want another time, change the time first.{% endif %}">They said yes</button></form>{% endif %}</td>
           <td class="right nowrap">{% if p.status in ('waiting', 'planned') %}<form method="post" action="{{ url_for('call_agent.cancel_plan', row_id=p.id) }}">{{ csrf_field() }}<button class="btn btn-sm">Remove</button></form>
             {% elif p.agent_call_id %}<a class="btn btn-sm" href="{{ url_for('call_agent.test', call_id=p.agent_call_id) }}">Open</a>{% endif %}</td></tr>{% endfor %}
       </tbody></table></div>{% endif %}</div>
@@ -121,7 +126,7 @@
   </div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='agent-live.js') }}?v=1"></script>
+{% block scripts %}<script src="{{ url_for('static', filename='agent-live.js') }}?v=2"></script>
 {% if voice_ready %}<script>
 (async function () {
   const box = document.getElementById("balance"), out = box.querySelector('[data-el="twilio"]');

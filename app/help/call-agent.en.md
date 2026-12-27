@@ -78,6 +78,12 @@ They are on the list as **Waiting for their yes**, and the AI does not call them
 2. When they say yes, choose how they told you and press **They said yes**. This is saved as their permission, with your name. The AI then calls at the planned time, or as soon as possible in their working hours.
 3. When they say no, press **Remove**.
 
+### They want another time
+
+Press **Change time** under the call's time, choose the new date and hour, and press **Save time**. When their clock differs from yours, choose whether you typed the time **in their time** or **in our time**. It must be Monday to Friday, 9:00 to 18:00 where they are. Change the time first and then press **They said yes**: if the planned time has already passed, the AI calls as soon as it can after the yes.
+
+### Before you press They said yes
+
 Press **They said yes** only after a real yes. People who opted out of your emails, WhatsApp messages or calls cannot be put on the list.
 
 ## Improve it with Claude

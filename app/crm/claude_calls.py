@@ -67,6 +67,12 @@ def local_times(number, now):
     return [now.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo(z)) for z in zones]
 
 
+def zone(number, at):
+    """The time zone where this phone is, None when the number leaves several times possible."""
+    times = local_times(number, at)
+    return times[0].tzinfo if times and len({t.utcoffset() for t in times}) == 1 else None
+
+
 def _clock(times):
     """"Mon 09:15", or the range when the number's country or area has several times ("Mon 09:15 to 12:15")."""
     shown = list(dict.fromkeys(f"{t:%a %H:%M}" for t in sorted(times, key=lambda t: t.replace(tzinfo=None))))

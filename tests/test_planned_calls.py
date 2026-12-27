@@ -142,6 +142,42 @@ def test_nobody_is_called_before_their_yes(db, script, twilio):  # noqa: F811
     assert second.status == "cancelled"
 
 
+def test_another_time(db, script, twilio, monkeypatch):  # noqa: F811
+    cold, sure = customer(db, "Shy", "+353871234511", consent=None), customer(db, "Sure", "+353871234512")
+    waiting, planned = planned_calls.create(db, script, [cold, sure])
+    later = utcnow().replace(microsecond=0) + timedelta(days=2)
+    for row, status in ((waiting, "waiting"), (planned, "planned")):
+        planned_calls.reschedule(db, row, later)
+        assert (row.call_at, row.status) == (later, status)
+    db.commit()
+    assert planned_calls.run_due(db) is None and twilio.placed == []
+    for when, why in ((None, "date and hour"), (utcnow() - timedelta(hours=1), "has passed"), (utcnow() + timedelta(days=99), "days ahead")):
+        with pytest.raises(ValueError, match=why):
+            planned_calls.reschedule(db, planned, when)
+    monkeypatch.setattr(claude_calls, "local_times", lambda number, when: [datetime(2026, 11, 2, 22)])
+    with pytest.raises(ValueError, match="Monday to Friday"):
+        planned_calls.reschedule(db, planned, later)
+    monkeypatch.setattr(claude_calls, "local_times", lambda number, when: [MONDAY_NOON])
+    planned_calls.cancel(db, planned)
+    with pytest.raises(ValueError, match="cancelled"):
+        planned_calls.reschedule(db, planned, later)
+
+
+def test_a_time_typed_in_their_time(db, script, twilio, monkeypatch):  # noqa: F811
+    abroad = customer(db, "Denver", "+13037757811", consent=None)
+    row, = planned_calls.create(db, script, [abroad])
+    row.call_at = datetime(2027, 1, 5, 18, 30)
+    monkeypatch.undo()                                                    # real time zones
+    dublin = {"timezone": "Europe/Dublin"}
+    assert planned_calls.time_field(row, dublin) == {"value": "2027-01-05T11:30", "theirs": True}
+    assert planned_calls.from_their_time(row, "2027-01-06T14:00") == datetime(2027, 1, 6, 21)
+    assert planned_calls.from_their_time(row, "2027-07-06T14:00") == datetime(2027, 7, 6, 20)       # summer time
+    assert planned_calls.from_their_time(row, "soon") is None
+    abroad.phone = "+353871234513"
+    abroad.contact_points = []
+    assert planned_calls.time_field(row, dublin) == {"value": "2027-01-05T18:30", "theirs": False}
+
+
 def test_an_answer_recorded_elsewhere_counts_too(db, script, twilio):  # noqa: F811
     yes, no = customer(db, "Yes", "+353871234503", consent=None), customer(db, "No", "+353871234504", consent=None)
     rows = planned_calls.create(db, script, [yes, no], call_at=utcnow() + timedelta(hours=1))
@@ -299,6 +335,11 @@ def test_claude_can_list_people_but_not_record_their_yes(db, script, twilio, mcp
     p = customer(db, "Listed", "+353871234508", consent=None)
     row, = mcp("plan_ai_calls", script_id=script.id, person_ids=[p.id])["planned"]
     assert row["status"] == "waiting" and mcp("list_planned_calls", status="waiting")["total"] == 1
+    later = (utcnow() + timedelta(days=1)).isoformat(timespec="minutes")
+    with pytest.raises(ToolError, match="'send' permission"):
+        mcp("reschedule_planned_call", scopes="read,write", planned_call_id=row["id"], call_at=later)
+    moved = mcp("reschedule_planned_call", planned_call_id=row["id"], call_at=later)
+    assert moved["call_at"].startswith(later) and moved["status"] == "waiting"
     planned_calls.run_due(db)
     assert twilio.placed == [] and mcp("cancel_planned_call", planned_call_id=row["id"])["status"] == "cancelled"
 
@@ -323,6 +364,10 @@ def test_planning_on_the_page(db, script, twilio):  # noqa: F811
     html = page.get_data(as_text=True)
     assert "waiting for a yes" in html and "They said yes" in html and "wa.me/353871234507" in html
     row = db.query(PlannedCall).filter_by(person_id=cold.id).one()
+    new_time = (utcnow() + timedelta(days=3)).strftime("%Y-%m-%dT%H:%M")
+    page = c.post(f"/calls/agent/plan/{row.id}/time", data={"call_at": new_time}, headers=head, follow_redirects=True)
+    db.expire_all()
+    assert "still waits for their yes" in page.get_data(as_text=True) and row.call_at > utcnow() + timedelta(days=2)
     page = c.post(f"/calls/agent/plan/{row.id}/agreed", data={"how": "whatsapp"}, headers=head, follow_redirects=True)
     db.expire_all()
     assert "will call Cold Kelly" in page.get_data(as_text=True) and row.status == "planned"

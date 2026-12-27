@@ -153,7 +153,8 @@ checked or older than 30 days: `call_agent.website_ready` queues the checks and 
 marked `calling` and committed → `agent_phone.start`. `claude_calls.NotNow` (hours, limit) puts it back, any other refusal
 ends it with the reason. People without phone consent are `waiting`: every run (`_release`) moves them to `planned` once consent
 is granted (list button `planned_calls.agreed`, or the person page) and to `cancelled` when it is revoked. MCP can add
-them but has no tool that records a yes.
+them but has no tool that records a yes. `reschedule` moves a waiting or planned row; the panel takes the time on their clock
+or ours (`from_their_time`, zone from the phone number).
 
 **Import**: parse → map → analyse (dry run) → apply: `people.upsert` (match by any known email) →
 company by website domain / name → enroll (campaign mode) → per-stage overrides → recompute schedule.

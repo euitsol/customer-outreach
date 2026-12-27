@@ -1069,6 +1069,12 @@ def cancel_planned_call(session, actor, planned_call_id):
     return _planned_view(session, planned_calls.cancel(session, _get(session, PlannedCall, planned_call_id, "Planned call"), actor))
 
 
+def reschedule_planned_call(session, actor, planned_call_id, call_at):
+    from app.crm import planned_calls
+    row = _get(session, PlannedCall, planned_call_id, "Planned call")
+    return _planned_view(session, planned_calls.reschedule(session, row, _dt(call_at), actor))
+
+
 def _ai_call(fn, *args, **kwargs):
     from app.crm import claude_calls
     try:
