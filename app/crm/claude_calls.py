@@ -11,7 +11,7 @@ from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 import phonenumbers
-from phonenumbers import timezone as number_timezone
+from phonenumbers import geocoder, timezone as number_timezone
 from sqlalchemy import func
 
 from app import config, settings as app_settings
@@ -31,6 +31,10 @@ _ENDED = {21220}                         # Twilio: the call is not in progress
 
 class NotFound(LookupError):
     pass
+
+
+class NotNow(CallBlocked):
+    """Not allowed at this moment, but later it can be: outside working hours, another call, today's limit."""
 
 
 def _get(session, conversation_id, lock=False):
@@ -63,25 +67,67 @@ def local_times(number, now):
     return [now.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo(z)) for z in zones]
 
 
+def _clock(times):
+    """"Mon 09:15", or the range when the number's country or area has several times ("Mon 09:15 to 12:15")."""
+    shown = list(dict.fromkeys(f"{t:%a %H:%M}" for t in sorted(times, key=lambda t: t.replace(tzinfo=None))))
+    return shown[0] if len(shown) == 1 else f"{shown[0]} to {shown[-1][4:] if shown[-1][:3] == shown[0][:3] else shown[-1]}"
+
+
+def where(person=None, company=None, at=None):
+    """Where the customer is and what time it is there: {place, time, open}. The place is the one in the CRM, else what
+    the phone number tells; the time always comes from the number. `open`: an AI may ring at that time."""
+    company = company or (person.company if person is not None else None)
+    number = normalize.phone(calls.number_for(person) if person is not None else getattr(company, "phone", None))
+    place = ", ".join(v for v in (getattr(company, "city", None), getattr(company, "country", None)) if v)
+    try:
+        parsed = phonenumbers.parse(number or "")
+    except phonenumbers.NumberParseException:
+        return {"place": place or None, "time": None, "open": None}
+    if not place:
+        found = geocoder.description_for_number(parsed, "en") or geocoder.country_name_for_number(parsed, "en")
+        place = f"{found} (by phone number)" if found else ""
+    times = local_times(number, at or utcnow())
+    return {"place": place or None, "time": _clock(times) if times else None, "open": bool(times) and all(map(_office, times))}
+
+
+def _office(t):
+    return t.weekday() < 5 and HOURS[0] <= t.hour < HOURS[1]
+
+
+def busy(session, now=None):
+    """Is an AI on the phone right now?"""
+    return session.query(AgentCall.id).filter(AgentCall.call_id.isnot(None), AgentCall.turn != "over",
+                                              AgentCall.created_at > (now or utcnow()) - STUCK_AFTER).first() is not None
+
+
+def check_agreed(session, person):
+    if person is None or people_svc.consent_status(session, person, "phone") != "granted":
+        raise CallBlocked(
+            "An AI may only phone people who agreed to it. Record their permission on the person's page (Consent > "
+            "Phone calls > grant), or try the call on one of your own phones (Calls > When someone calls).")
+
+
+def check_hours(number, when, now=None):
+    """Working hours at the time of the call, where the phone is."""
+    times = local_times(number, when)
+    if not times or not all(map(_office, times)):
+        clock = times[0].strftime("%A %H:%M") if times else "unknown"
+        raise NotNow(f"AI calls go out Monday to Friday, {HOURS[0]}:00 to {HOURS[1]}:00 where the person is. "
+                     f"It {'is' if when == now else 'would be'} {clock} there{' now' if when == now else ''}.")
+
+
 def check_allowed(session, person, number, now=None):
     """Raise CallBlocked with the reason when an AI may not ring this number."""
     now = now or utcnow()
     if number not in own_phones(session):
-        if person is None or people_svc.consent_status(session, person, "phone") != "granted":
-            raise CallBlocked(
-                "An AI may only phone people who agreed to it. Record their permission on the person's page (Consent > "
-                "Phone calls > grant), or try the call on one of your own phones (Calls > When someone calls).")
-        times = local_times(number, now)
-        if not times or any(t.weekday() > 4 or not HOURS[0] <= t.hour < HOURS[1] for t in times):
-            clock = times[0].strftime("%A %H:%M") if times else "unknown"
-            raise CallBlocked(f"AI calls go out Monday to Friday, {HOURS[0]}:00 to {HOURS[1]}:00 where the person is. "
-                              f"It is {clock} there now.")
+        check_agreed(session, person)
+        check_hours(number, now, now)
     recent = session.query(AgentCall).filter(AgentCall.call_id.isnot(None))
-    if recent.filter(AgentCall.turn != "over", AgentCall.created_at > now - STUCK_AFTER).first():
-        raise CallBlocked("Another AI call is still going on. Wait until it is over, or end it first.")
+    if busy(session, now):
+        raise NotNow("Another AI call is still going on. Wait until it is over, or end it first.")
     today = recent.filter(AgentCall.created_at > now - timedelta(days=1)).with_entities(func.count(AgentCall.id)).scalar()
     if today >= config.CLAUDE_CALLS_PER_DAY:
-        raise CallBlocked(f"The limit of {config.CLAUDE_CALLS_PER_DAY} AI calls in 24 hours is reached (CLAUDE_CALLS_PER_DAY).")
+        raise NotNow(f"The limit of {config.CLAUDE_CALLS_PER_DAY} AI calls in 24 hours is reached (CLAUDE_CALLS_PER_DAY).")
 
 
 def approve(session, person=None, own_phone=None, company=None, actor=None, now=None):

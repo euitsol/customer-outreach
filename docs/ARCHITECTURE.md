@@ -23,7 +23,8 @@ app/
     calls.py           softphone calls: approve + log a call, Twilio progress, call log
     call_agent.py      AI calling agent: scripts, the brief, its tools (only written down in a test), tickets, test log
     claude_calls.py    phone calls on which Claude talks over MCP: who an AI may call (`approve`), turns, ending
-    agent_phone.py     phone calls by the AI agent (Gemini): start, stop, store, promises become tasks
+    agent_phone.py     phone calls by the AI agent (Gemini): start, stop, store, the summary email and tasks afterwards
+    planned_calls.py   calls for the agent with a time: plan, cancel, the worker's queue
     custom_fields.py   definitions + typed coercion of values into `attributes`
     apikeys.py         create / verify / revoke hashed API keys
     actions.py         use cases shared by the REST API and the MCP server (validated, JSON out)
@@ -130,7 +131,8 @@ recorded consent or our own phone, working hours, one at a time) → Twilio ring
 `/webhooks/twilio/voice/agent/<id>` and gets `<Connect><Stream>` to the same `/agent-audio` WebSocket, with a one-time ticket
 → `PhoneLine` + the same `Conversation` as in the browser (8 kHz up; 24 kHz speech reduced to 8 kHz mu-law down) → the
 agent's last words are awaited with a Twilio mark → `agent_phone.finish` stores it and, unless it was our own phone, turns
-promises into tasks and opt-outs into revoked consent → Twilio asks `.../after` and hangs up (with an apology when
+keeps its promises: the summary email becomes a `scheduled_emails` row 10 minutes ahead (a task when the address is new or
+there is no report), a callback a task, an opt-out revoked consent → Twilio asks `.../after` and hangs up (with an apology when
 something broke).
 
 **Phone call by Claude** (`mcp_server` → `crm/claude_calls` ↔ `views/webhooks`): `start_ai_call` applies `calls.start` and
@@ -140,6 +142,11 @@ something broke).
 which was polling the row, returns them to Claude; Claude's next words replace the running TwiML (`turn` = person).
 The two processes only share the database row. No answer in 27 seconds: Twilio apologises and hangs up by itself.
 `.../machine` ends a call answered by a machine; `/voice/status` closes the row.
+
+**Planned calls** (`crm/planned_calls`, worker thread every 5 seconds): next due row while no AI is on the phone → website never
+checked or older than 30 days: `call_agent.website_ready` queues the checks and the call waits up to 4 minutes →
+marked `calling` and committed → `agent_phone.start`. `claude_calls.NotNow` (hours, limit) puts it back, any other refusal
+ends it with the reason.
 
 **Import**: parse → map → analyse (dry run) → apply: `people.upsert` (match by any known email) →
 company by website domain / name → enroll (campaign mode) → per-stage overrides → recompute schedule.

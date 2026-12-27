@@ -2,11 +2,11 @@
 from flask import Blueprint, jsonify, redirect, render_template, request, url_for
 from sqlalchemy.orm import selectinload
 
-from app import config
+from app import config, settings as app_settings
 from app.channels import voice
-from app.crm import agent_phone, call_agent, claude_calls
-from app.models import AgentCall, Call, CallScript, Company, Person
-from app.views.common import actor, current_user, db, err, get_or_404, int_arg, ok, paginate
+from app.crm import agent_phone, call_agent, claude_calls, planned_calls
+from app.models import AgentCall, Call, CallScript, Company, Person, PlannedCall
+from app.views.common import actor, current_user, db, err, form_ids, get_or_404, int_arg, ok, paginate, settings_now
 
 bp = Blueprint("call_agent", __name__)
 
@@ -23,7 +23,9 @@ def index():
                            page=paginate(tests, 25), ready=call_agent.configured(), outcomes=call_agent.OUTCOMES,
                            model=config.GEMINI_LIVE_MODEL, script_id=int_arg("script_id"),
                            ws_url=config.CALL_AGENT_WS_URL, ws_port=config.CALL_AGENT_PORT,
-                           voice_ready=voice.configured(), own_phones=claude_calls.own_phones(sess), hours=claude_calls.HOURS)
+                           voice_ready=voice.configured(), own_phones=claude_calls.own_phones(sess), hours=claude_calls.HOURS,
+                           caller_id=config.TWILIO_VOICE_FROM, planned=planned_calls.for_panel(sess),
+                           there=lambda p: claude_calls.where(p.person, at=p.call_at) if p.person else None)
 
 
 @bp.route("/calls/agent/companies.json")
@@ -34,8 +36,27 @@ def companies():
         return jsonify(companies=[])
     return jsonify(companies=[{"id": c.id, "name": c.name, "site": c.domain or c.website,
                                "email": call_agent.email_on_file(db(), company=c),
+                               "where": claude_calls.where(call_agent.contact(db(), company=c), c),
                                "problems": p.issue_count if p is not None and p.checked_at else None}
                               for c, p in call_agent.company_search(db(), term)])
+
+
+@bp.route("/calls/agent/website", methods=["POST"])
+def website():
+    """Is the website of this company checked? If not, the check starts; the page asks again until it is done."""
+    company = db().get(Company, int_arg("company_id", 0, request.form))
+    ready = call_agent.website_ready(db(), company, actor())
+    db().commit()
+    return jsonify(ready=ready)
+
+
+def _check_first(company):
+    """The answer that makes the page wait for a missing website report (it then asks again with anyway=1)."""
+    if company is None or request.form.get("anyway") == "1":
+        return None
+    ready = call_agent.website_ready(db(), company, actor())
+    db().commit()
+    return None if ready else jsonify(checking=company.id)
 
 
 @bp.route("/calls/agent/start", methods=["POST"])
@@ -46,6 +67,8 @@ def start():
     if script is None:
         return jsonify(error="Choose a script first."), 400
     company = sess.get(Company, int_arg("company_id", 0, request.form))
+    if wait := _check_first(company):
+        return wait
     try:
         call, ticket = call_agent.start_test(sess, script, company, user=current_user(), actor=actor())
     except ValueError as e:
@@ -68,6 +91,10 @@ def phone():
     try:
         if person is None and not own:
             raise ValueError("Choose whom to phone.")
+        if person is not None:
+            claude_calls.check_agreed(sess, person)
+        if wait := _check_first(person.company if person is not None else company):
+            return wait
         row = agent_phone.start(sess, script, person=person, own_phone=own, company=company, actor=actor())
     except ValueError as e:
         sess.rollback()
@@ -88,6 +115,41 @@ def hang_up(call_id):
     except ValueError as e:
         return jsonify(error=str(e)), 400
     return jsonify(ok=True)
+
+
+@bp.route("/calls/agent/plan", methods=["POST"])
+def plan():
+    """Plan calls to several people, one after the other."""
+    sess, form = db(), request.form
+    script = sess.get(CallScript, int_arg("script_id", 0, form))
+    people = sess.query(Person).filter(Person.id.in_(form_ids("person_ids"))).order_by(Person.id).all()
+    typed = (form.get("call_at") or "").strip()
+    call_at = app_settings.parse_local_input(typed, settings_now())
+    try:
+        if script is None:
+            raise ValueError("Choose a script first.")
+        if typed and call_at is None:
+            raise ValueError("Write the time as date and hour.")
+        rows = planned_calls.create(sess, script, people, call_at=call_at, actor=actor())
+        sess.commit()
+        ok(f"{len(rows)} call{'s' if len(rows) != 1 else ''} planned" + ("." if typed else ": the first one starts in a moment."))
+    except ValueError as e:
+        sess.rollback()
+        err(str(e))
+    return redirect(url_for("call_agent.index") + "#planned")
+
+
+@bp.route("/calls/agent/plan/<int:row_id>/cancel", methods=["POST"])
+def cancel_plan(row_id):
+    sess = db()
+    try:
+        planned_calls.cancel(sess, get_or_404(PlannedCall, row_id), actor())
+        sess.commit()
+        ok("Call cancelled.")
+    except ValueError as e:
+        sess.rollback()
+        err(str(e))
+    return redirect(url_for("call_agent.index") + "#planned")
 
 
 @bp.route("/calls/agent/tests/<int:call_id>")

@@ -1,0 +1,177 @@
+"""Phone calls the AI agent makes later: a list of people, a script and a time.
+
+The worker works through what is due, one call after the other. A website that was not checked yet is checked first,
+so the agent knows the report. Everything that decides whether somebody may be called is asked again at the moment
+of the call (`claude_calls.approve`).
+"""
+import traceback
+from datetime import timedelta
+
+from app import settings as app_settings
+from app.clock import utcnow
+from app.crm import agent_phone, audit, call_agent, calls, claude_calls, normalize
+from app.models import PlannedCall
+
+STATUSES = ("planned", "calling", "called", "skipped", "failed", "cancelled")
+MAX_PEOPLE = 50
+MAX_AHEAD = timedelta(days=90)
+WEBSITE_WAIT = timedelta(minutes=4)      # then the call is made without the report
+GIVE_UP = timedelta(days=3)              # still not possible (weekend, limit): don't surprise them much later
+STUCK_AFTER = timedelta(minutes=5)
+
+
+def create(session, script, people=(), own_phone=None, company=None, call_at=None, actor=None, now=None):
+    """Plan one call per person, or one to our own phone. All or nothing: every problem is named at once. Without
+    `call_at` they are made as soon as possible. No commit."""
+    now = now or utcnow()
+    people = list(dict.fromkeys(people))
+    if not call_agent.configured():
+        raise ValueError("The AI agent is not set up yet: GEMINI_API_KEY is missing.")
+    if bool(people) == bool(own_phone):
+        raise ValueError("Choose at least one person, or one of your own phones.")
+    if len(people) > MAX_PEOPLE:
+        raise ValueError(f"At most {MAX_PEOPLE} people at once.")
+    if call_at is not None and call_at < now - timedelta(minutes=1):
+        raise ValueError("That time has passed.")
+    if call_at is not None and call_at > now + MAX_AHEAD:
+        raise ValueError(f"Calls can be planned at most {MAX_AHEAD.days} days ahead.")
+    when, problems = call_at or now, []
+    if own_phone:
+        own_phone = normalize.phone(own_phone)
+        if own_phone not in claude_calls.own_phones(session):
+            raise ValueError("That is not one of your own phones. They are listed under Calls > When someone calls.")
+    for person in people:
+        try:
+            _check(session, person, when if call_at is not None else None)
+        except ValueError as e:
+            problems.append(f"{person.display_name}: {e}")
+    if problems:
+        raise ValueError("Nothing was planned. " + " ".join(problems))
+    rows = [PlannedCall(script_id=script.id, person_id=person.id if person is not None else None, own_phone=own_phone or None,
+                        company_id=company.id if own_phone and company is not None else None, call_at=when, status="planned",
+                        created_by=(actor.description if actor else "system")[:200]) for person in people or [None]]
+    session.add_all(rows)
+    session.flush()
+    for row in rows:
+        call_agent.website_ready(session, _company(row), actor)            # start missing checks now: ready in time
+        audit.record(session, actor, "plan", "planned_call", row.id, {"person_id": row.person_id, "own_phone": row.own_phone,
+                                                                      "script": script.name, "call_at": when})
+    return rows
+
+
+def _check(session, person, when):
+    number = calls.number_for(person)
+    if not number:
+        raise ValueError("no phone number.")
+    if person.do_not_contact:
+        raise ValueError("marked do-not-contact.")
+    claude_calls.check_agreed(session, person)
+    if when is not None:
+        claude_calls.check_hours(normalize.phone(number), when)
+    if session.query(PlannedCall.id).filter(PlannedCall.person_id == person.id,
+                                            PlannedCall.status.in_(("planned", "calling"))).first():
+        raise ValueError("already has a planned call.")
+
+
+def _company(row):
+    return row.person.company if row.person is not None else row.company
+
+
+def _change(session, row, values, was="planned"):
+    """Change a row only while it is still in the state we saw. False when somebody was faster."""
+    n = (session.query(PlannedCall).filter(PlannedCall.id == row.id, PlannedCall.status == was)
+         .update({**values, "updated_at": utcnow()}, synchronize_session=False))
+    session.expire(row)
+    return bool(n)
+
+
+def cancel(session, row, actor=None):
+    if not _change(session, row, {"status": "cancelled", "note": None}):
+        raise ValueError(f"This call can't be cancelled any more: it is {row.status}.")
+    audit.record(session, actor, "cancel", "planned_call", row.id, {"person_id": row.person_id})
+    return row
+
+
+def query(session, status=None):
+    q = session.query(PlannedCall)
+    if status and status != "all":
+        if status not in STATUSES:
+            raise ValueError(f"status must be one of: {', '.join(STATUSES)}, all.")
+        q = q.filter(PlannedCall.status == status)
+    return q.order_by(PlannedCall.call_at.desc(), PlannedCall.id.desc())
+
+
+def for_panel(session, now=None):
+    """Everything still to come, then what happened in the last week."""
+    since = (now or utcnow()) - timedelta(days=7)
+    rows = query(session).filter((PlannedCall.status.in_(("planned", "calling"))) | (PlannedCall.updated_at >= since)
+                                 | (PlannedCall.created_at >= since)).limit(100).all()
+    waiting = [r for r in rows if r.status in ("planned", "calling")]
+    return sorted(waiting, key=lambda r: (r.call_at, r.id)) + [r for r in rows if r not in waiting]
+
+
+# ---------------------------------------------------------------------- the worker
+
+def run_due(session, now=None):
+    """Place the next call that is due and possible. Commits. Returns the PlannedCall that was tried, or None."""
+    now = now or utcnow()
+    session.query(PlannedCall).filter(PlannedCall.status == "calling", PlannedCall.updated_at < now - STUCK_AFTER).update(
+        {"status": "failed", "note": "Interrupted while calling: look at the call log before you call again."},
+        synchronize_session=False)
+    session.commit()
+    if app_settings.load(session)["sending_paused"] or claude_calls.busy(session, now):
+        return None
+    due = (session.query(PlannedCall).filter(PlannedCall.status == "planned", PlannedCall.call_at <= now)
+           .order_by(PlannedCall.call_at, PlannedCall.id).limit(50).all())
+    for row in due:
+        if now - row.call_at > GIVE_UP:
+            _change(session, row, {"status": "skipped", "note": f"Not possible for {GIVE_UP.days} days. {row.note or ''}".strip()})
+            session.commit()
+            continue
+        ready = call_agent.website_ready(session, _company(row))
+        session.commit()
+        if not ready and now - max(row.call_at, row.created_at) < WEBSITE_WAIT:
+            _note(session, row, "Checking their website first.")
+            continue                                    # somebody else's website may be ready
+        if _place(session, row, now):
+            return row
+    return None
+
+
+def _note(session, row, text):
+    if row.note != text:
+        _change(session, row, {"note": text})
+        session.commit()
+
+
+def _place(session, row, now):
+    """True when the call was tried; False when it has to wait."""
+    if not _change(session, row, {"status": "calling", "note": None}):
+        session.rollback()
+        return False
+    session.commit()
+    row_id = row.id
+    actor = audit.Actor("system", label=f"planned by {row.created_by or 'system'}")
+    try:
+        call = agent_phone.start(session, row.script, person=row.person, own_phone=row.own_phone, company=row.company, actor=actor,
+                                 now=now)
+        values = {"status": "called", "agent_call_id": call.id, "note": None}
+    except claude_calls.NotNow as e:
+        session.rollback()
+        values = {"status": "planned", "note": str(e)}
+    except calls.CallBlocked as e:
+        session.rollback()
+        values = {"status": "skipped", "note": str(e)}
+    except ValueError as e:
+        session.rollback()
+        values = {"status": "failed", "note": str(e)}
+    except Exception:  # noqa: BLE001 - one bad row must not stop the others
+        session.rollback()
+        print("planned call error:", traceback.format_exc(), flush=True)
+        values = {"status": "failed", "note": "Something went wrong; the worker log has the details."}
+    row = session.get(PlannedCall, row_id)
+    _change(session, row, values, was="calling")
+    session.commit()
+    if values["status"] != "planned":
+        print(f"planned call {row_id}: {values['status']}{' - ' + values['note'] if values['note'] else ''}", flush=True)
+    return values["status"] != "planned"

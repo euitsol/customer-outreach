@@ -1,0 +1,269 @@
+"""AI agent calls with a time, what the agent knows beforehand, and the email afterwards."""
+from datetime import datetime, timedelta
+
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+
+from app import settings as app_settings
+from app.clock import utcnow
+from app.crm import agent_phone, call_agent, claude_calls, planned_calls
+from app.crm.sitechecks import KIND_KEYS
+from app.models import AgentCall, Company, PlannedCall, ScheduledEmail, SiteCheck, Task
+from app.web import app
+from tests.test_agent_phone import key  # noqa: F401
+from tests.test_claude_calls import MONDAY_NOON, OWN, db, mcp, person, script, twilio  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def office_hours(monkeypatch):
+    """It is always Monday noon where people are, unless a test says otherwise."""
+    monkeypatch.setattr(claude_calls, "local_times", lambda number, when: [MONDAY_NOON])
+
+
+@pytest.fixture(autouse=True)
+def clean(db):  # noqa: F811
+    yield
+    db.rollback()
+    db.query(PlannedCall).delete()
+    db.query(ScheduledEmail).delete()
+    db.commit()
+
+
+def customer(s, name, phone, checked=True, consent="granted"):
+    domain = f"{name.lower()}.planned.example"
+    c = Company(name=f"{name} Bakery", domain=domain, website=f"https://{domain}", industry="Bakery", city="Cork", attributes={})
+    s.add(c)
+    s.flush()
+    p = person(s, f"owner@{domain}", phone, consent)
+    p.first_name, p.last_name, p.job_title, p.company_id = name, "Kelly", "Owner", c.id
+    if checked:
+        report(s, c)
+    s.commit()
+    return p
+
+
+def report(s, company):
+    s.add(SiteCheck(company_id=company.id, kind="seo", status="done", url=company.website, score=40, finished_at=utcnow(),
+                    findings=[{"code": "no_title", "confirmed": True, "evidence": "empty"}]))
+
+
+# ---------------------------------------------------------------------- what the agent knows
+
+def test_brief_names_the_person_their_business_and_the_last_call(db, script, twilio):  # noqa: F811
+    p = customer(db, "Nora", "+35312345801")
+    brief = call_agent.build_brief(db, script, p.company, person=p, phone=True)
+    assert 'Name: Nora Kelly, Owner' in brief and '"Am I speaking with Nora?"' in brief
+    assert "Their business: Nora Bakery (Bakery, Cork)" in brief and "your home page has no title" in brief
+    assert "We called them before" not in brief
+    row = agent_phone.start(db, script, person=p)
+    row.summary = "Asked us to ring back\nin spring."
+    db.commit()
+    assert "Asked us to ring back in spring." in call_agent.build_brief(db, script, p.company, person=p)
+
+
+def test_email_is_only_promised_when_the_script_says_so(db, script):  # noqa: F811
+    script.email_after = False
+    assert "email about this conversation" not in call_agent.build_brief(db, script)
+    script.email_after = True
+    assert "in end_call, as `email`" in call_agent.build_brief(db, script)
+    assert "send_message" in call_agent.build_brief(db, script, claude=True)
+
+
+def test_where_the_customer_is_and_what_time(db, monkeypatch):  # noqa: F811
+    monkeypatch.undo()                                                    # real time zones
+    p = customer(db, "Where", "+35312345861")
+    p.company.country = "Ireland"
+    winter = datetime(2026, 11, 2, 15, 30)
+    assert claude_calls.where(p, at=winter) == {"place": "Cork, Ireland", "time": "Mon 15:30", "open": True}
+    p.company.city = p.company.country = None
+    texas = customer(db, "Texas", "+18175550199")
+    texas.company.city = None
+    got = claude_calls.where(texas, at=winter)
+    assert got["time"] == "Mon 09:30" and got["open"] and "Texas" in got["place"] and "by phone number" in got["place"]
+    assert claude_calls.where(texas, at=datetime(2026, 11, 2, 13))["open"] is False                 # 7:00 there
+    texas.phone, texas.contact_points = None, []
+    assert claude_calls.where(texas)["time"] is None
+
+
+# ---------------------------------------------------------------------- planning
+
+def test_plan_names_every_problem_and_plans_nothing(db, script, twilio, monkeypatch):  # noqa: F811
+    good, cold = customer(db, "Good", "+35312345802"), customer(db, "Cold", "+35312345803", consent=None)
+    with pytest.raises(ValueError, match="Nothing was planned. Cold Kelly: .*agreed"):
+        planned_calls.create(db, script, [good, cold])
+    monkeypatch.setattr(claude_calls, "local_times", lambda number, when: [datetime(2026, 11, 1, 12)])
+    with pytest.raises(ValueError, match="would be Sunday 12:00"):
+        planned_calls.create(db, script, [good], call_at=utcnow() + timedelta(days=1))
+    with pytest.raises(ValueError, match="has passed"):
+        planned_calls.create(db, script, [good], call_at=utcnow() - timedelta(hours=1))
+    assert db.query(PlannedCall).count() == 0
+    planned_calls.create(db, script, [good])
+    with pytest.raises(ValueError, match="already has a planned call"):
+        planned_calls.create(db, script, [good])
+
+
+def test_people_are_called_one_after_the_other(db, script, twilio):  # noqa: F811
+    first, second = customer(db, "One", "+35312345804"), customer(db, "Two", "+35312345805")
+    planned_calls.create(db, script, [first, second])
+    later, = planned_calls.create(db, script, [customer(db, "Later", "+35312345806")], call_at=utcnow() + timedelta(hours=1))
+    db.commit()
+    assert planned_calls.run_due(db).person_id == first.id
+    assert planned_calls.run_due(db) is None and len(twilio.placed) == 1             # the first is still on the phone
+    db.query(AgentCall).update({"turn": "over"})
+    db.commit()
+    assert planned_calls.run_due(db).person_id == second.id
+    db.query(AgentCall).update({"turn": "over"})
+    db.commit()
+    assert planned_calls.run_due(db) is None and later.status == "planned"
+    assert [r.status for r in db.query(PlannedCall).order_by(PlannedCall.id)] == ["called", "called", "planned"]
+
+
+def test_a_missing_report_is_made_before_the_call(db, script, twilio):  # noqa: F811
+    p = customer(db, "Fresh", "+35312345807", checked=False)
+    row, = planned_calls.create(db, script, [p])
+    db.commit()
+    checks = db.query(SiteCheck).filter_by(company_id=p.company_id)
+    assert {c.kind for c in checks} == set(KIND_KEYS) and planned_calls.run_due(db) is None
+    db.expire_all()
+    assert row.status == "planned" and "website" in row.note and twilio.placed == []
+    checks.update({"status": "done", "finished_at": utcnow()})
+    checks.filter(SiteCheck.kind == "seo").update({"findings": [{"code": "no_title", "confirmed": True, "evidence": "x"}]})
+    db.commit()
+    assert planned_calls.run_due(db).status == "called"
+    assert "your home page has no title" in row.agent_call.brief
+
+
+def test_a_check_that_hangs_does_not_block_the_call(db, script, twilio):  # noqa: F811
+    p = customer(db, "Slow", "+35312345808", checked=False)
+    planned_calls.create(db, script, [p])
+    db.commit()
+    assert planned_calls.run_due(db, now=utcnow() + timedelta(minutes=5)).status == "called"
+
+
+def test_waiting_giving_up_and_refusals(db, script, twilio, monkeypatch):  # noqa: F811
+    p = customer(db, "Night", "+35312345809")
+    row, = planned_calls.create(db, script, [p])
+    db.commit()
+    monkeypatch.setattr(claude_calls, "local_times", lambda number, when: [datetime(2026, 11, 2, 22)])
+    assert planned_calls.run_due(db) is None
+    db.expire_all()
+    assert row.status == "planned" and "Monday to Friday" in row.note
+    planned_calls.run_due(db, now=utcnow() + timedelta(days=4))
+    db.expire_all()
+    assert row.status == "skipped"
+
+    monkeypatch.setattr(claude_calls, "local_times", lambda number, when: [MONDAY_NOON])
+    row, = planned_calls.create(db, script, [p])
+    p.do_not_contact = True
+    db.commit()
+    planned_calls.run_due(db)
+    db.expire_all()
+    assert row.status == "skipped" and "do-not-contact" in row.note and twilio.placed == []
+
+
+def test_pause_cancel_and_interrupted(db, script, twilio):  # noqa: F811
+    row, = planned_calls.create(db, script, own_phone=OWN)
+    app_settings.save_many(db, {"sending_paused": True})
+    db.commit()
+    assert planned_calls.run_due(db) is None
+    app_settings.save_many(db, {"sending_paused": False})
+    planned_calls.cancel(db, row)
+    db.commit()
+    assert planned_calls.run_due(db) is None and row.status == "cancelled"
+    with pytest.raises(ValueError, match="cancelled"):
+        planned_calls.cancel(db, row)
+    row, = planned_calls.create(db, script, own_phone=OWN)
+    row.status, row.updated_at = "calling", utcnow() - timedelta(minutes=10)
+    db.commit()
+    assert planned_calls.run_due(db) is None and twilio.placed == []                 # never rung twice
+    db.expire_all()
+    assert row.status == "failed" and "Interrupted" in row.note
+
+
+# ---------------------------------------------------------------------- the email afterwards
+
+def after_call(s, script, p, *actions):  # noqa: F811
+    row = agent_phone.start(s, script, person=p)
+    s.commit()
+    agent_phone.finish(s, row.id, actions=[{"name": n, "args": a, "text": "Would"} for n, a in actions], outcome="ended")
+    s.commit()
+    return row
+
+
+END = ("end_call", {"outcome": "interested", "summary": "Wants it.", "email": "It was nice talking to you.\nWe will be in touch."})
+
+
+def test_email_with_the_report_waits_in_the_outbox(db, script, twilio):  # noqa: F811
+    p = customer(db, "Mail", "+35312345810")
+    row = after_call(db, script, p, ("send_report", {"email": p.email.upper()}), END)
+    mail = db.query(ScheduledEmail).one()
+    assert mail.person_id == p.id and mail.status == "scheduled" and mail.send_at > utcnow() + timedelta(minutes=8)
+    assert mail.body.startswith("Hi Mail,\n\nIt was nice talking to you.") and "/t/r/" in mail.body and "EUITSols" in mail.body
+    assert "planned (Outbox" in row.actions[-1]["text"] and db.query(Task).filter_by(person_id=p.id).count() == 0
+
+
+@pytest.mark.parametrize("why, actions", [
+    ("new address", [("send_report", {"email": "else@where.example"}), END]),
+    ("{{", [("end_call", {**END[1], "email": "Hello {{first_name}}"})]),
+])
+def test_what_cannot_be_sent_safely_becomes_a_task(db, script, twilio, why, actions):  # noqa: F811
+    p = customer(db, "Task" + str(len(why)), f"+3531234582{len(why) % 10}")
+    after_call(db, script, p, *actions)
+    task = db.query(Task).filter_by(person_id=p.id).one()
+    assert db.query(ScheduledEmail).count() == 0 and "Email" in task.title and "Address:" in task.notes
+
+
+@pytest.mark.parametrize("outcome", ["do_not_call", "voicemail", "wrong_person"])
+def test_no_email_when_it_would_be_wrong(db, script, twilio, outcome):  # noqa: F811
+    p = customer(db, outcome.replace("_", ""), f"+3531234583{len(outcome) % 10}")
+    after_call(db, script, p, ("end_call", {**END[1], "outcome": outcome}))
+    assert db.query(ScheduledEmail).count() == 0 and db.query(Task).filter_by(person_id=p.id).count() == 0
+
+
+# ---------------------------------------------------------------------- Claude and the page
+
+def test_claude_plans_reviews_and_improves(db, script, twilio, mcp):  # noqa: F811
+    p, q = customer(db, "Ann", "+35312345841"), customer(db, "Ben", "+35312345842")
+    with pytest.raises(ToolError, match="'send' permission"):
+        mcp("plan_ai_calls", scopes="read,write", script_id=script.id, person_ids=[p.id])
+    planned = mcp("plan_ai_calls", script_id=script.id, person_ids=[p.id, q.id])["planned"]
+    assert [x["person"]["name"] for x in planned] == ["Ann Kelly", "Ben Kelly"]
+    assert mcp("cancel_planned_call", scopes="read,write", planned_call_id=planned[1]["id"])["status"] == "cancelled"
+    planned_calls.run_due(db)
+    row = db.query(AgentCall).one()
+    agent_phone.finish(db, row.id, transcript=[{"who": "person", "text": "Too expensive"}], outcome="hung_up",
+                       actions=[{"name": "end_call", "args": {"outcome": "not_interested", "summary": "Price."}, "text": "x"}])
+    db.commit()
+    done = mcp("list_planned_calls", scopes="read,write", status="called")["calls"][0]
+    assert done["outcome"] == "not_interested" and done["conversation_id"] == row.id
+    found = mcp("list_ai_conversations", scopes="read,write", query="expensive", kind="agent_call")
+    assert found["total"] == 1 and found["conversations"][0]["person"]["name"] == "Ann Kelly"
+    assert mcp("list_ai_conversations", kind="browser_test")["total"] == 0
+    full = mcp("get_ai_conversation", conversation_id=row.id, include_brief=True)
+    assert full["transcript"] == [{"who": "person", "text": "Too expensive"}] and "Ann Kelly" in full["brief"]
+    assert mcp("save_call_script", script_id=script.id, opening="It is free.", email_after=False)["email_after"] is False
+    assert mcp("delete_call_script", script_id=script.id)["deleted"] == script.id
+    assert mcp("get_ai_conversation", conversation_id=row.id)["script"] is None
+
+
+def test_planning_on_the_page(db, script, twilio):  # noqa: F811
+    p = customer(db, "Page", "+35312345851")
+    app.config["TESTING"] = True
+    c = app.test_client()
+    c.post("/login", data={"username": "admin", "password": "secret"})
+    html = c.get("/calls/agent").get_data(as_text=True)
+    assert "Planned calls" in html and "+18175550123" in html
+    head = {"X-CSRF-Token": html.split('name="csrf" content="')[1].split('"')[0]}
+    found = c.get("/calls/people.json?q=Page Kelly").get_json()["people"][0]
+    assert found["ai_ok"] is True
+    page = c.post("/calls/agent/plan", data={"script_id": script.id, "person_ids": [p.id]}, headers=head, follow_redirects=True)
+    assert "1 call planned" in page.get_data(as_text=True) and "Page Kelly" in page.get_data(as_text=True)
+    row = db.query(PlannedCall).one()
+    assert "Call cancelled" in c.post(f"/calls/agent/plan/{row.id}/cancel", headers=head, follow_redirects=True).get_data(as_text=True)
+
+    new = customer(db, "Unchecked", "+35312345852", checked=False)
+    first = c.post("/calls/agent/phone", data={"script_id": script.id, "person_id": new.id}, headers=head).get_json()
+    assert first == {"checking": new.company_id} and twilio.placed == []
+    assert c.post("/calls/agent/website", data={"company_id": new.company_id}, headers=head).get_json() == {"ready": False}
+    assert "status_url" in c.post("/calls/agent/phone", data={"script_id": script.id, "person_id": new.id, "anyway": "1"},
+                                  headers=head).get_json()

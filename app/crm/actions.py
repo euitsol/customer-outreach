@@ -11,7 +11,7 @@ import re
 import time
 from datetime import datetime, timezone
 
-from sqlalchemy import and_, exists, func, or_
+from sqlalchemy import Text, and_, cast, exists, func, or_
 from sqlalchemy.orm import selectinload
 
 from app import importer, mailboxes, mailer, merge, settings as app_settings
@@ -23,7 +23,7 @@ from app.crm import (
     scheduled as scheduled_svc, serialize as ser,
 )
 from app.models import (
-    Activity, CallScript, Campaign, Company, Conversation, ConversationMessage, Deal, Enrollment, Mailbox, Person, Pipeline,
+    Activity, AgentCall, Call, CallScript, Campaign, Company, Conversation, ConversationMessage, Deal, Enrollment, Mailbox, Person, Pipeline, PlannedCall,
     PipelineStage, ScheduledEmail, Tag, Task, person_tags,
 )
 from app.queries import campaign_summaries, engagement_stats, stage_stats, status_counts
@@ -967,7 +967,8 @@ def get_inbox_test(session, test_id, wait_seconds=25):
 def _script_view(s):
     return {"id": s.id, "name": s.name, "caller_company": s.caller_company, "goal": s.goal, "opening": s.opening,
             "talking_points": s.talking_points, "questions": s.questions, "objections": s.objections,
-            "never_say": s.never_say, "language": s.language, "max_minutes": s.max_minutes}
+            "never_say": s.never_say, "voice": s.voice, "language": s.language, "max_minutes": s.max_minutes,
+            "email_after": s.email_after}
 
 
 def list_call_scripts(session):
@@ -980,10 +981,91 @@ def save_call_script(session, actor, script_id=None, **fields):
     """Create a script, or change the given fields of one."""
     from app.crm import call_agent
     script = _get(session, CallScript, script_id, "Call script") if script_id else None
-    names = (*call_agent.TEXT_FIELDS, "voice", "language", "max_minutes")
-    data = {k: getattr(script, k) for k in names} if script is not None else {}
+    names = (*call_agent.TEXT_FIELDS, "voice", "language", "max_minutes", "email_after")
+    data = {k: getattr(script, k) for k in names} if script is not None else {"email_after": True}
     data.update({k: v for k, v in fields.items() if v is not None})
     return _script_view(call_agent.save_script(session, data, script=script, actor=actor))
+
+
+def delete_call_script(session, actor, script_id):
+    from app.crm import call_agent
+    script = _get(session, CallScript, script_id, "Call script")
+    call_agent.delete_script(session, script, actor)
+    return {"deleted": script_id, "note": "Conversations held with it stay; its planned calls are gone."}
+
+
+def _conversation_view(session, r):
+    kind = "claude_call" if r.by_claude else "agent_call" if r.call_id else "browser_test"
+    person = r.call.person if r.call else None
+    return {"id": r.id, "kind": kind, "script": {"id": r.script.id, "name": r.script.name} if r.script else None,
+            "person": {"id": person.id, "name": person.display_name} if person else None,
+            "phone": r.call.to_number if r.call else None,
+            "company": {"id": r.company.id, "name": r.company.name} if r.company else None, "status": r.status,
+            "outcome": r.outcome, "summary": r.summary, "error": r.error, "seconds": r.seconds, "reply_wait_ms": r.reply_ms,
+            "at": r.created_at.isoformat(), "at_local": _local(session, r.created_at)}
+
+
+def list_ai_conversations(session, script_id=None, person_id=None, outcome=None, kind=None, query=None, limit=25, offset=0):
+    """What the AI agent and Claude said on calls and in tests, newest first."""
+    q = session.query(AgentCall).outerjoin(Call, Call.id == AgentCall.call_id)
+    if script_id:
+        q = q.filter(AgentCall.script_id == int(script_id))
+    if person_id:
+        q = q.filter(Call.person_id == int(person_id))
+    if outcome:
+        q = q.filter(AgentCall.outcome == outcome)
+    kinds = {"browser_test": AgentCall.call_id.is_(None), "claude_call": and_(AgentCall.call_id.isnot(None), AgentCall.ticket_hash == ""),
+             "agent_call": and_(AgentCall.call_id.isnot(None), AgentCall.ticket_hash != "")}
+    if kind:
+        if kind not in kinds:
+            raise ValueError(f"kind must be one of: {', '.join(kinds)}.")
+        q = q.filter(kinds[kind])
+    if (query or "").strip():
+        like = f"%{query.strip().lower()}%"
+        q = q.filter(or_(func.lower(func.coalesce(AgentCall.summary, "")).like(like),
+                         func.lower(cast(AgentCall.transcript, Text)).like(like)))
+    total = q.count()
+    rows = q.order_by(AgentCall.id.desc()).limit(_limit(limit)).offset(max(0, int(offset or 0))).all()
+    return {"total": total, "conversations": [_conversation_view(session, r) for r in rows]}
+
+
+def get_ai_conversation(session, conversation_id, include_brief=False):
+    r = _get(session, AgentCall, conversation_id, "Conversation")
+    out = {**_conversation_view(session, r), "transcript": list(r.transcript or []),
+           "actions": [{"name": a["name"], "args": a["args"], "what_happened": a["text"]} for a in r.actions or []]}
+    if include_brief:
+        out["brief"] = r.brief
+    return out
+
+
+def _planned_view(session, r):
+    from app.crm import claude_calls
+    there = claude_calls.where(r.person, at=r.call_at) if r.person else {}
+    return {"id": r.id, "person": {"id": r.person.id, "name": r.person.display_name} if r.person else None,
+            "their_place": there.get("place"), "their_time": there.get("time"), "own_phone": r.own_phone, "script": {"id": r.script.id, "name": r.script.name}, "status": r.status, "note": r.note,
+            "call_at": r.call_at.isoformat(), "call_at_local": _local(session, r.call_at), "created_by": r.created_by,
+            "conversation_id": r.agent_call_id, "outcome": r.agent_call.outcome if r.agent_call else None}
+
+
+def plan_ai_calls(session, actor, script_id, person_ids=None, call_at=None, own_phone=None, company_id=None):
+    from app.crm import planned_calls
+    script = _get(session, CallScript, script_id, "Call script")
+    people = [_get(session, Person, i, "Person") for i in person_ids or []]
+    company = _get(session, Company, company_id, "Company") if company_id else None
+    rows = planned_calls.create(session, script, people, own_phone=own_phone, company=company, call_at=_dt(call_at), actor=actor)
+    return {"planned": [_planned_view(session, r) for r in rows],
+            "note": "Called one after the other. A website without a report is checked first. See list_planned_calls."}
+
+
+def list_planned_calls(session, status="planned", limit=50):
+    from app.crm import planned_calls
+    q = planned_calls.query(session, status)
+    return {"total": q.count(), "calls": [_planned_view(session, r) for r in q.limit(_limit(limit))]}
+
+
+def cancel_planned_call(session, actor, planned_call_id):
+    from app.crm import planned_calls
+    return _planned_view(session, planned_calls.cancel(session, _get(session, PlannedCall, planned_call_id, "Planned call"), actor))
 
 
 def _ai_call(fn, *args, **kwargs):
@@ -994,11 +1076,19 @@ def _ai_call(fn, *args, **kwargs):
         raise NotFound(str(e)) from None
 
 
-def start_ai_call(session, actor, script_id, person_id=None, own_phone=None, opening=None, company_id=None):
+def start_ai_call(session, actor, script_id, person_id=None, own_phone=None, opening=None, company_id=None,
+                  without_report=False):
     """Ring somebody and let Claude talk. What to say and what never to say comes back as `brief`."""
     script = _get(session, CallScript, script_id, "Call script")
     person = _get(session, Person, person_id, "Person") if person_id else None
     company = _get(session, Company, company_id, "Company") if company_id else None
+    if person is not None:
+        _ai_call("check_agreed", session, person)
+    from app.crm import call_agent
+    if not without_report and not call_agent.website_ready(session, person.company if person else company, actor):
+        return {"state": "checking_website", "next": "Nobody was called yet: their website has no report, so it is being checked "
+                                                     "now. Call start_ai_call again in about a minute (without_report=true: call "
+                                                     "without it)."}
     row = _ai_call("start", session, script, person=person, own_phone=own_phone, opening=opening, company=company,
                    actor=actor)
     return {"ai_call_id": row.id, "state": "ringing", "calling": row.call.to_number, "max_minutes": row.max_minutes,

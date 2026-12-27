@@ -11,7 +11,7 @@ from app import config, mailboxes, settings as app_settings
 from app import phone_lookup, warmup
 from app.channels import whatsapp
 from app.clock import utcnow
-from app.crm import scheduled
+from app.crm import planned_calls, scheduled
 from app.db import SessionLocal, init_db
 from app.models import Campaign, CampaignStep, Enrollment, Event, Message
 from app.sender import send_stage, send_whatsapp_stage
@@ -241,6 +241,20 @@ def _scheduled_loop():
         time.sleep(30)
 
 
+def _calls_loop():
+    """Phone calls planned for the AI agent (crm.planned_calls), one at a time."""
+    while True:
+        session = SessionLocal()
+        try:
+            planned_calls.run_due(session)
+        except Exception:
+            session.rollback()
+            print("worker error (planned calls):", traceback.format_exc(), flush=True)
+        finally:
+            session.close()
+        time.sleep(5)
+
+
 def main():
     init_db()
     print("worker started", flush=True)
@@ -248,6 +262,7 @@ def main():
     threading.Thread(target=_loop, args=(WA,), daemon=True, name="whatsapp-worker").start()
     threading.Thread(target=_warmup_loop, daemon=True, name="warmup-worker").start()
     threading.Thread(target=_scheduled_loop, daemon=True, name="scheduled-worker").start()
+    threading.Thread(target=_calls_loop, daemon=True, name="calls-worker").start()
     _loop("email")
 
 

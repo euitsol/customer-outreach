@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, pager %}
+{% from "_macros.html" import icon, pager, csrf_field %}
 {% block title %}AI agent{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -24,6 +24,33 @@
       {% else %}<div class="empty"><h3>No scripts yet</h3><p>A script tells the agent what to talk about. <a href="{{ url_for('call_agent.script') }}">Start from the example</a>.</p></div>{% endif %}
     </div>
 
+    <div class="card" id="planned">
+      <div class="card-pad"{% if planned %} style="padding-bottom:0"{% endif %}><div class="section-title"><h2>Planned calls</h2></div>
+        {% if ready and scripts and voice_ready %}
+        <form method="post" action="{{ url_for('call_agent.plan') }}" class="stack" data-el="plan">{{ csrf_field() }}
+          <div class="grid g2">
+            <label class="field"><span class="lbl">Script</span><select name="script_id">{% for s in scripts %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></label>
+            <label class="field"><span class="lbl">When (empty: as soon as possible)</span><input type="datetime-local" name="call_at"></label>
+          </div>
+          <div class="field"><label class="lbl" for="plan-person">People</label>
+            <div class="row" data-el="plan-people" style="margin-bottom:6px"></div>
+            <input type="text" id="plan-person" data-el="plan-person" placeholder="Type a name and pick; repeat for more people" autocomplete="off">
+            <ul class="dial-people list-plain" data-el="plan-found" hidden></ul></div>
+          <div class="row"><button class="btn btn-primary">Plan calls</button><span class="small muted">Called one after the other, from {{ caller_id }}.</span></div>
+        </form>
+        {% else %}<p class="small muted">Write a script and set up phone calls first.</p>{% endif %}</div>
+      {% if planned %}
+      <div class="table-wrap mt2"><table class="tbl"><thead><tr><th>Whom</th><th>When</th><th>State</th><th></th></tr></thead><tbody>
+        {% for p in planned %}<tr>
+          <td>{% if p.person %}<a class="primary" href="{{ url_for('people.detail', person_id=p.person_id) }}">{{ p.person.display_name }}</a>{% else %}<span class="primary">Your phone {{ p.own_phone }}</span>{% endif %}<div class="sub">{{ p.script.name }}</div></td>
+          <td class="nowrap small">{{ p.call_at|dt }}{% set t = there(p) %}{% if t and t.time %}<div class="sub">{{ t.time }} there{% if t.place %}, {{ t.place }}{% endif %}</div>{% endif %}</td>
+          <td class="small"><span class="pill nodot {{ {'planned': 'info', 'calling': 'info', 'called': 'good', 'failed': 'bad', 'skipped': 'warn'}.get(p.status, '') }}">{{ {'planned': 'Planned', 'calling': 'Calling', 'called': 'Called', 'failed': 'Failed', 'skipped': 'Not called', 'cancelled': 'Cancelled'}[p.status] }}</span>
+            {% if p.agent_call and p.agent_call.outcome %}{{ outcomes.get(p.agent_call.outcome) }}{% endif %}{% if p.note %}<div class="sub">{{ p.note }}</div>{% endif %}</td>
+          <td class="right nowrap">{% if p.status == 'planned' %}<form method="post" action="{{ url_for('call_agent.cancel_plan', row_id=p.id) }}">{{ csrf_field() }}<button class="btn btn-sm">Cancel</button></form>
+            {% elif p.agent_call_id %}<a class="btn btn-sm" href="{{ url_for('call_agent.test', call_id=p.agent_call_id) }}">Open</a>{% endif %}</td></tr>{% endfor %}
+      </tbody></table></div>{% endif %}
+    </div>
+
     <div class="card">
       <div class="card-pad" style="padding-bottom:0"><div class="section-title"><h2>Past conversations</h2></div></div>
       {% if page.items %}
@@ -40,7 +67,7 @@
     </div>
   </div>
 
-  <div class="card card-pad dialler" id="agent" data-phone-url="{{ url_for('call_agent.phone') }}" data-people-url="{{ url_for('calls.people') }}" data-start-url="{{ url_for('call_agent.start') }}" data-companies-url="{{ url_for('call_agent.companies') }}"
+  <div class="card card-pad dialler" id="agent" data-phone-url="{{ url_for('call_agent.phone') }}" data-people-url="{{ url_for('calls.people') }}" data-website-url="{{ url_for('call_agent.website') }}" data-start-url="{{ url_for('call_agent.start') }}" data-companies-url="{{ url_for('call_agent.companies') }}"
        data-ws-url="{{ ws_url }}" data-ws-port="{{ ws_port }}" data-mic-url="{{ url_for('static', filename='agent-mic.js') }}?v=1">
     <div class="section-title"><h2>{{ icon('chat') }} Try the agent</h2></div>
     <div class="stack" data-el="setup">
@@ -49,7 +76,7 @@
       <div class="field"><label class="lbl" for="agent-company">Company you will play (optional)</label>
         <input type="text" id="agent-company" data-el="company" placeholder="Type a company or website" autocomplete="off">
         <ul class="dial-people list-plain" data-el="companies" hidden></ul>
-        <div class="small muted" data-el="chosen" style="margin-top:4px">With a company, the agent knows its website check results and the email address we have.</div></div>
+        <div class="small muted" data-el="chosen" style="margin-top:4px">With a company, the agent knows the contact's name and email address and the website report.</div></div>
     </div>
     <div class="dial-status mt2" data-el="status" role="status" aria-live="polite">{{ 'Ready' if ready and scripts else 'Not ready yet' }}</div>
     <div class="row dial-actions">
@@ -68,15 +95,15 @@
         {% for n in own_phones %}<option value="{{ n }}">Your phone {{ n }}</option>{% endfor %}
         <option value="">A person who agreed to calls</option></select></label>
       <div data-el="person-box" hidden><input type="text" data-el="person" placeholder="Type a person's name" autocomplete="off" aria-label="Person to phone">
-        <ul class="dial-people list-plain" data-el="people" hidden></ul></div>
+        <ul class="dial-people list-plain" data-el="people" hidden></ul><div class="small mt1" data-el="there" hidden></div></div>
       <div class="row dial-actions mt1"><button type="button" class="btn grow" data-el="ring">{{ icon('phone') }} Phone now</button>
         <button type="button" class="btn btn-solid-danger grow" data-el="ring-stop" hidden>Hang up</button></div>
-      <p class="small muted mt1">A real call through Twilio, with the script above. On your own phone it is a rehearsal and you play the company chosen above{% if not own_phones %} (add your phone under <a href="{{ url_for('calls.index') }}">Calls</a>, <i>When someone calls</i>){% endif %}. People need permission for phone calls on their page and are called Monday to Friday, {{ hours[0] }}:00 to {{ hours[1] }}:00 their time. What the agent promises them becomes a task for you.</p>
+      <p class="small muted mt1">A real call from <b>{{ caller_id }}</b>, with the script above. Phones in another country may show a different number: carriers there can replace it. On your own phone it is a rehearsal and you play the company chosen above{% if not own_phones %} (add your phone under <a href="{{ url_for('calls.index') }}">Calls</a>, <i>When someone calls</i>){% endif %}. People need permission for phone calls on their page and are called Monday to Friday, {{ hours[0] }}:00 to {{ hours[1] }}:00 their time. Afterwards they get the promised email, and a callback becomes a task for you.</p>
       {% endif %}
     </div>
     {% endif %}
-    <p class="small muted mt2"><b>Start talking</b> phones nobody and sends or changes nothing: when the agent would send a report or book a callback, it is only written down here. Use a headset. The sound goes to Google ({{ model }}); only the text is kept. The company's email address is sent along. On Google's free tier they may read and reuse all of this, so do not mention private details.</p>
+    <p class="small muted mt2"><b>Start talking</b> phones nobody and sends or changes nothing: when the agent would send a report or book a callback, it is only written down here. Use a headset. The sound goes to Google ({{ model }}); only the text is kept. The contact's name and email address are sent along. On Google's free tier they may read and reuse all of this, so do not mention private details.</p>
   </div>
 </div>
 {% endblock %}
-{% block scripts %}{% if ready and scripts %}<script src="{{ url_for('static', filename='agent.js') }}?v=3"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if ready and scripts %}<script src="{{ url_for('static', filename='agent.js') }}?v=5"></script>{% endif %}{% endblock %}

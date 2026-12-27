@@ -26,6 +26,7 @@
       <label class="field"><span class="lbl">Language</span><select name="language">{% for code, label in languages %}<option value="{{ code }}" {{ 'selected' if v.language == code }}>{{ label }}</option>{% endfor %}</select></label>
     </div>
     <label class="field" style="max-width:220px"><span class="lbl">Longest call (minutes)</span><input type="number" name="max_minutes" min="1" max="{{ max_minutes }}" value="{{ v.max_minutes }}"></label>
+    <label class="check"><input type="checkbox" name="email_after" value="1" {{ 'checked' if v.email_after }}><span>After a phone call, send them an email about the conversation. The agent tells them so. It waits 10 minutes in the <a href="{{ url_for('outbox.index') }}">Outbox</a>, where you can stop it.</span></label>
     <div class="row"><button class="btn btn-primary">Save script</button></div>
   </form>
   <div class="stack">
@@ -35,7 +36,8 @@
         <li>It says it is an AI assistant, and for whom, in its first sentence.</li>
         <li>If they ask not to be called, it apologises, notes it and ends the call.</li>
         <li>It only uses what is in the script and the website check. It does not guess.</li>
-        <li>It knows the confirmed website problems of the company you choose, with proof and date.</li>
+        <li>It knows the person's name and business, their email address, and how the last call went.</li>
+        <li>It knows the confirmed problems of their website, with proof and date. A website that was not checked is checked before the call.</li>
       </ul>
     </div>
     {% if script_id %}<form method="post" action="{{ url_for('call_agent.delete_script', script_id=script_id) }}" onsubmit="return confirm('Delete this script?')">{{ csrf_field() }}

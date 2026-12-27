@@ -19,12 +19,13 @@ Some rules are always added, whatever you write:
 * It says in its first sentence that it is an AI assistant, and who it is calling for.
 * If someone asks not to be called again, it apologises, notes it and ends the call.
 * It only says what is in the script and the website check.
+* It knows the person's name and business and asks for them by name, and it knows how your last AI call with them went.
 * If the CRM has an email address for them, it asks whether that one is still right instead of asking for it. It only asks when there is none, or when the old one bounced.
 
 ## Talk to it
 
 1. Choose a **script** on the right.
-2. If you like, type a **company** and pick it from the list. The agent then knows the confirmed problems from its [website check](/help/websites). A company that has not been checked has nothing to mention, so check it first.
+2. If you like, type a **company** and pick it from the list. The agent then knows the contact's name and email address and the confirmed problems from the [website check](/help/websites). If the website was not checked in the last 30 days, that happens first and takes about a minute.
 3. Press **Start talking** and allow the microphone. The agent speaks first.
 4. Talk normally. You can interrupt it. Try being busy, not interested, or asking a hard question.
 5. Press **Hang up**, or let the agent end the call.
@@ -44,10 +45,26 @@ While you talk you see the words, and how long its last reply took.
 
 * **On your own phone** it is a rehearsal: you play the company you chose, and nothing is sent or changed.
 * **People** need permission for phone calls: open the person, **Consent**, **Phone calls**, **grant**. They are only called Monday to Friday from 9:00 to 18:00 where they are.
-* The agent does not send anything itself. When it promises the website report or a callback, you get a **task** with high priority. Please do it soon: the person expects it.
+* **Email about the conversation**: the agent tells people it will email them, and writes that email. It waits 10 minutes in the [Outbox](/help/outbox), where you can read or cancel it, and then goes out. If they asked for the website report, its link is in it. You can switch this off in the script.
+* You get a **task** instead when the address is new (it was only heard on the phone) or there is no report to send. A promised callback is always a task. Please do these soon: the person expects it.
 * Someone who asks not to be called again is not called any more.
 * An answering machine gets no message.
 * One AI call at a time. These calls are real and cost money at Twilio and Google.
+
+* **Which number they see**: calls come from the number shown on the page. A phone in another country may show a different one, because phone companies there can replace it. We cannot change that.
+
+## Plan calls to several people
+
+1. Under **Planned calls**, choose the **script** and, if you like, a **time**. Without a time the first call starts in a moment.
+2. Type a name, pick the person, and repeat for everyone you want to call. People without recorded permission for phone calls cannot be picked.
+   You see where each person is and what time it is there. The place comes from the company in the CRM, or from the phone number when the CRM has none; the time comes from the phone number.
+3. Press **Plan calls**. They are called one after the other.
+
+The list shows what is planned, what a call is waiting for, and the result with **Open** for the conversation. **Cancel** stops a call that has not started. A call that cannot be made at its time, for example at the weekend, waits up to three days. **Pause all sending** also stops planned calls.
+
+## Improve it with Claude
+
+When Claude is connected ([API keys](/help/api-keys)) it can read all conversations, change scripts and plan calls. Ask for example: "Read the last five AI calls. Where did people lose interest? Suggest a better opening, and change the script when I agree."
 
 ## Phone calls by Claude
 

@@ -15,7 +15,7 @@ from sqlalchemy import func, or_, update
 from app import config
 from app.clock import utcnow
 from app.crm import audit, sitechecks
-from app.models import AgentCall, CallScript, Company, Person, SiteProfile
+from app.models import AgentCall, Call, CallScript, Company, Person, SiteCheck, SiteProfile
 from app.services import is_suppressed
 
 VOICES = ["Kore", "Puck", "Zephyr"]
@@ -24,6 +24,7 @@ MAX_MINUTES = 10                             # Gemini ends an audio session afte
 JOIN_WITHIN = timedelta(minutes=2)           # the browser connects right after `start_test`
 STALE_AFTER = timedelta(minutes=30)          # a conversation still open then lost its container
 MAX_FINDINGS = 8
+REPORT_FRESH = timedelta(days=30)          # an older website check is repeated before a call
 TEXT_FIELDS = ("name", "caller_company", "goal", "opening", "talking_points", "questions", "objections", "never_say")
 REQUIRED = {"name": "a name", "caller_company": "the company you call for", "goal": "a goal", "opening": "an opening line"}
 
@@ -43,7 +44,7 @@ EXAMPLE = {
                   "- \"How much is it?\": the report is free; a price for the work depends on what they need, so offer a callback\n"
                   "- \"I'm busy\": ask for a better time and book a callback",
     "never_say": "- Prices or discounts\n- Promises about Google rankings\n- Anything bad about their current developer",
-    "voice": "Kore", "language": "en-GB", "max_minutes": 5,
+    "voice": "Kore", "language": "en-GB", "max_minutes": 5, "email_after": True,
 }
 
 
@@ -72,6 +73,7 @@ def save_script(session, data, script=None, user=None, actor=None):
         taken = taken.filter(CallScript.id != script.id)
     if taken.first():
         raise ValueError("A script with that name already exists.")
+    values["email_after"] = bool(data.get("email_after"))
     if script is None:
         script = CallScript(created_by_id=user.id if user is not None else None, **values)
         session.add(script)
@@ -108,6 +110,21 @@ def company_search(session, term, limit=8):
 def website_facts(session, company):
     """The confirmed problems the agent may mention, worst first. Opinions ("check by eye") are left out."""
     return [f for f in sitechecks.current_findings(session, company.id) if f["confirmed"]][:MAX_FINDINGS]
+
+
+def website_ready(session, company, actor=None, now=None):
+    """True when the agent can be told how their website is doing. If it was never checked, or not for a month, the
+    check is started and this is False until it is done (a minute or two). No commit."""
+    if company is None or sitechecks.skip_reason(company):
+        return True
+    now = now or utcnow()
+    checks = session.query(SiteCheck).filter(SiteCheck.company_id == company.id)
+    if checks.filter(SiteCheck.status.in_(("queued", "running")), SiteCheck.not_before.is_(None)).first():
+        return False
+    if checks.filter(SiteCheck.finished_at >= now - REPORT_FRESH).first():
+        return True
+    sitechecks.request_checks(session, company, source="manual", actor=actor)
+    return False
 
 
 def _one_line(text, limit=160):
@@ -156,21 +173,65 @@ def email_on_file(session, person=None, company=None):
     return None
 
 
-def _known_section(email):
-    """What the agent must not ask for, because we have it."""
-    if not email:
-        return ("- We have no email address for them. Ask for it only when they want something sent, and read it back.\n"
-                "- You have their phone number: you are calling it. Do not ask for it.")
-    return (f"- Email address: {email}\n"
-            "- Never ask what their email address is, even if the script says so. When they want something sent, check "
-            f"the one we have instead, for example: \"I have {email} here, is that still right?\" Say it slowly, with "
-            "\"at\" and \"dot\". Only if they say it is wrong or want another one, take the new one and read it back.\n"
-            "- You have their phone number: you are calling it. Do not ask for it.")
+def contact(session, person=None, company=None):
+    """Whom the agent expects on the line: this person, else somebody at the company, one with a usable address first."""
+    if person is not None or company is None:
+        return person
+    people = session.query(Person).filter(Person.company_id == company.id).order_by(Person.id).limit(20).all()
+    return next((p for p in people if email_on_file(session, p)), people[0] if people else None)
+
+
+def _last_time(session, person):
+    """The result of the previous phone call by an AI with this person."""
+    if person is None:
+        return None
+    last = (session.query(AgentCall).join(Call, Call.id == AgentCall.call_id)
+            .filter(Call.person_id == person.id, AgentCall.summary.isnot(None)).order_by(AgentCall.id.desc()).first())
+    return last and f"{last.created_at:%d %B %Y}: {_one_line(last.summary, 500)}"
+
+
+def _known_section(session, person, company):
+    """What we know about them, so the agent does not ask for it."""
+    who, email = contact(session, person, company), email_on_file(session, person, company)
+    lines = []
+    if who is not None and who.full_name:
+        first = _one_line(who.first_name or who.full_name, 60)
+        lines.append(f"- Name: {_one_line(who.full_name, 100)}" + (f", {_one_line(who.job_title, 100)}" if who.job_title else ""))
+        lines.append(f"- After your opening, make sure you have the right person: \"Am I speaking with {first}?\" If it is "
+                     f"somebody else, ask for {first} or whether they can help. Use the name now and then, not in every sentence.")
+    if company is not None:
+        about = [_one_line(v, 100) for v in (company.industry, company.city, company.country) if v]
+        lines.append(f"- Their business: {_one_line(company.name, 150)}" + (f" ({', '.join(about)})" if about else ""))
+    if email:
+        lines.append(f"- Email address: {email}")
+        lines.append("- Never ask what their email address is, even if the script says so. When something is to be sent, check "
+                     f"the one we have instead, for example: \"I have {email} here, is that still right?\" Say it slowly, with "
+                     "\"at\" and \"dot\". Only if they say it is wrong or want another one, take the new one and read it back.")
+    else:
+        lines.append("- We have no email address for them. Ask for it only when something is to be sent, and read it back.")
+    lines.append("- You have their phone number: you are calling it. Do not ask for it.")
+    last = _last_time(session, who if person is not None else None)
+    if last:
+        lines.append(f"- We called them before. {last}")
+    lines.append("- Our records can be wrong: when they correct something, apologise and use what they say.")
+    return "\n".join(lines)
+
+
+_EMAIL = {
+    False: "Before you say goodbye, tell them that you will send them an email about this conversation, and to which address. If "
+           "they do not want it, do not insist. Then write that email in end_call, as `email`: what you talked about, what was "
+           "agreed and what happens next, in two to five friendly sentences addressed to them. No greeting or signature, no "
+           "internal remarks, nothing you did not say. Leave `email` out when they do not want one, asked not to be called, "
+           "were the wrong person, or an answering machine picked up.",
+    True: "Before you say goodbye, tell them that you will send them an email about this conversation, and to which address. If "
+          "they do not want it, do not insist. After end_ai_call, write that email (what was said, agreed and happens next) and "
+          "send it with send_message; show it to the user first unless they said not to. It was promised: do not forget it.",
+}
 
 
 def build_brief(session, script, company=None, claude=False, person=None, phone=False):
-    """The agent's instructions for one conversation. The honesty and opt-out rules are always in it, whatever
-    the script says. No person's name: imported ones are often wrong, so the agent asks who it is talking to."""
+    """The agent's instructions for one conversation: the script, the person, their website. The honesty and opt-out
+    rules are always in it, whatever the script says."""
     language = dict(LANGUAGES).get(script.language, script.language)
     how = _CLAUDE if claude else _BROWSER
     sections = [
@@ -194,16 +255,18 @@ def build_brief(session, script, company=None, claude=False, person=None, phone=
                         ("If they object", script.objections), ("Never say or offer", script.never_say)):
         if text:
             sections.append(f"# {title}\n{text}")
-    sections.append(f"# What we already know about them\n{_known_section(email_on_file(session, person, company))}")
+    sections.append(f"# What we already know about them\n{_known_section(session, person, company)}")
     sections.append(f"# Their website\n{_website_section(session, company)}")
     if phone:
         sections.append(
             "# On the phone\n"
             "- If you hear a recorded greeting, a menu or a beep, it is an answering machine: leave no message and call "
             "end_call with the outcome voicemail.\n"
-            "- You cannot send anything yourself. When they want the report, use send_report and say that our team will "
-            "email it to them. For a callback, say that a colleague will call.\n"
+            "- When they want the website report, use send_report and say that you will email it to them. For a callback, "
+            "say that a colleague will call.\n"
             "- The line can be bad: ask again when something makes no sense.")
+    if script.email_after:
+        sections.append(f"# Email about this conversation\n{_EMAIL[claude]}")
     sections.append(
         f"# Ending\nWhen the goal is reached or they want to go: {how['end']}")
     return "\n\n".join(sections)
@@ -236,7 +299,8 @@ TOOLS = [
     _tool("mark_do_not_call", "They do not want to be called again.", reason=_text("What they said")),
     _tool("end_call", "Hang up. Call this once, after you have said goodbye.", ["outcome", "summary"],
           outcome={"type": "STRING", "enum": AGENT_OUTCOMES, "description": "How the call went"},
-          summary=_text("Two or three sentences for the team: what was said and what happens next")),
+          summary=_text("Two or three sentences for the team: what was said and what happens next"),
+          email=_text("The email to them about this conversation, if you promised one: two to five sentences")),
 ]
 
 
@@ -246,14 +310,14 @@ def rehearse_action(name, args):
     known = {t["name"]: t["parameters"]["properties"] for t in TOOLS}
     if name not in known:
         return None, {"error": f"There is no tool called {name}."}
-    args = {k: _one_line(v, 1000) for k, v in (args or {}).items() if k in known[name]}
+    args = {k: _one_line(v, 2000) for k, v in (args or {}).items() if k in known[name]}
     text = {
         "send_report": f"Would email the website report to {args.get('email') or 'the address they gave'}",
         "book_callback": f"Would create a callback task: {args.get('when') or 'no time given'}"
                          + (f" ({args['about']})" if args.get("about") else ""),
         "mark_do_not_call": "Would mark them as not to be called again"
                             + (f" ({args['reason']})" if args.get("reason") else ""),
-        "end_call": "Ended the call",
+        "end_call": "Ended the call" + (f". Would email them: {args['email']}" if args.get("email") else ""),
     }[name]
     return {"name": name, "args": args, "text": text}, {"result": "done"}
 

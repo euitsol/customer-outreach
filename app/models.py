@@ -639,6 +639,7 @@ class CallScript(Base):
     voice = Column(String(50), nullable=False, default="Kore")
     language = Column(String(20), nullable=False, default="en-GB")
     max_minutes = Column(Integer, nullable=False, default=5)
+    email_after = Column(Boolean, nullable=False, default=True)       # promise and send a summary email after a call
     created_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
     created_at = _created()
     updated_at = _updated()
@@ -685,6 +686,31 @@ class AgentCall(Base):
     @property
     def seconds(self):
         return int((self.ended_at - self.started_at).total_seconds()) if self.started_at and self.ended_at else None
+
+
+class PlannedCall(Base):
+    """A phone call the AI agent makes later (crm/planned_calls.py), to a person or one of our own phones. The worker
+    places it; the conversation is then the `agent_calls` row."""
+    __tablename__ = "planned_calls"
+    id = Column(Integer, primary_key=True)
+    script_id = Column(Integer, ForeignKey("call_scripts.id", ondelete="CASCADE"), nullable=False, index=True)
+    person_id = Column(Integer, ForeignKey("people.id", ondelete="CASCADE"), index=True)
+    own_phone = Column(String(50))                                    # instead of a person: a rehearsal
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="SET NULL"))   # own phone: the customer we play
+    call_at = Column(DateTime, nullable=False)
+    status = Column(String(15), nullable=False, default="planned")    # planned|calling|called|skipped|failed|cancelled
+    note = Column(Text)                                               # what it waits for, or why it was not made
+    agent_call_id = Column(Integer, ForeignKey("agent_calls.id", ondelete="SET NULL"))
+    created_by = Column(String(200))
+    created_at = _created()
+    updated_at = _updated()
+
+    script = relationship("CallScript")
+    person = relationship("Person")
+    company = relationship("Company")
+    agent_call = relationship("AgentCall")
+
+    __table_args__ = (Index("ix_planned_calls_status_at", "status", "call_at"),)
 
 
 # ====================================================================== outreach (campaigns)

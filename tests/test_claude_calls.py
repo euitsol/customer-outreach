@@ -14,7 +14,7 @@ from app.channels import voice
 from app.crm import apikeys, call_agent, claude_calls, people as people_svc
 from app.crm.calls import CallBlocked
 from app.db import SessionLocal
-from app.models import AgentCall, Call, CallScript, Company, Setting
+from app.models import AgentCall, Call, CallScript, Company, Setting, SiteCheck
 from app.web import app
 
 OWN = "+353870000001"
@@ -197,7 +197,10 @@ def test_claude_gets_the_email_of_the_person_or_the_customer_played(db, script, 
     db.flush()
     people_svc.upsert(db, email="owner@played.example", first_name="Ina")[0].company_id = c.id
     db.commit()
-    started = mcp("start_ai_call", script_id=script.id, own_phone=OWN, company_id=c.id)
+    first = mcp("start_ai_call", script_id=script.id, own_phone=OWN, company_id=c.id)
+    assert first["state"] == "checking_website" and twilio.placed == []            # no report yet: made first
+    assert db.query(SiteCheck).filter_by(company_id=c.id, status="queued").count() == 5
+    started = mcp("start_ai_call", script_id=script.id, own_phone=OWN, company_id=c.id, without_report=True)
     assert "I have owner@played.example here" in started["brief"] and "played.example" in started["brief"]
     db.query(AgentCall).update({"turn": "over"})
     db.commit()

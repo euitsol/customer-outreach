@@ -40,6 +40,24 @@
     return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/agent-audio`;
   }
 
+  /* A company whose website was never checked is checked first: `send(anyway)` is asked again when that is done. */
+  async function withReport(send, still) {
+    let answer = await send(false);
+    if (!answer.checking) return answer;
+    for (let i = 0; i < 80 && still(); i++) {
+      say("Checking the website first, about a minute…", "busy");
+      await new Promise(r => setTimeout(r, 3000));
+      if (still() && (await request(root.dataset.websiteUrl, { company_id: answer.checking })).ready) break;
+    }
+    return still() ? send(true) : null;
+  }
+
+  /* "Cork, Ireland · Mon 12:24 there" */
+  function there(w) {
+    if (!w) return "";
+    return [w.place, w.time && w.time + " there"].filter(Boolean).join(" · ");
+  }
+
   function explain(e) {
     if (e.name === "NotAllowedError") return "The browser blocked the microphone. Allow microphone access for this site and try again.";
     if (e.name === "NotFoundError") return "No microphone was found on this computer.";
@@ -163,8 +181,8 @@
       c.stream = stream;
       say("Connecting…", "busy");
       await c.audio.audioWorklet.addModule(root.dataset.micUrl);
-      const ticket = await request(root.dataset.startUrl, { script_id: script.value, company_id: companyId });
-      if (now !== c) return;
+      const ticket = await withReport(anyway => request(root.dataset.startUrl, { script_id: script.value, company_id: companyId, anyway: anyway ? "1" : "" }), () => now === c);
+      if (now !== c || !ticket) return;
       c.url = ticket.url;
       c.ws = new WebSocket(address());
       c.ws.binaryType = "arraybuffer";
@@ -223,45 +241,76 @@
       ringBtn.disabled = true; result.hidden = true; talk.hidden = true;
       say("Placing the call…", "busy");
       try {
-        const call = await request(root.dataset.phoneUrl, { script_id: script.value, own_phone: whom.value, person_id: whom.value ? "" : personId, company_id: whom.value ? companyId : "" });
+        const call = await withReport(anyway => request(root.dataset.phoneUrl, { script_id: script.value, own_phone: whom.value, person_id: whom.value ? "" : personId, company_id: whom.value ? companyId : "", anyway: anyway ? "1" : "" }), () => !now);
+        if (!call) return;
         ringing = call;
         ringBtn.hidden = true; ringStop.hidden = false; startBtn.disabled = true;
         follow(call);
-      } catch (e) { say(e.message, "bad"); }
-      ringBtn.disabled = false;
+      } catch (e) { say(e.message, "bad"); } finally { ringBtn.disabled = false; }
     });
     ringStop.addEventListener("click", async () => {
       if (!ringing) return;
       try { await request(ringing.hangup_url, { stop: "1" }); say("Hanging up…", "busy"); } catch (e) { say(e.message, "bad"); }
     });
+    const place = el("there");
+    findPeople(person, people, p => {
+      personId = String(p.id); person.value = p.name;
+      place.textContent = there(p.where) + (p.where.open === false ? " · outside working hours, plan the call instead" : "");
+      place.style.color = p.where.open === false ? "var(--warn)" : "";
+      place.hidden = !place.textContent;
+    }, () => { personId = ""; place.hidden = true; });
+  }
+
+  /* ---- planning calls to several people ---- */
+  const planPerson = document.querySelector('[data-el="plan-person"]');
+  if (planPerson) {
+    const chosenPeople = document.querySelector('[data-el="plan-people"]');
+    findPeople(planPerson, document.querySelector('[data-el="plan-found"]'), p => {
+      planPerson.value = "";
+      planPerson.focus();
+      if (chosenPeople.querySelector(`input[value="${p.id}"]`)) return;
+      const chip = document.createElement("span"), field = document.createElement("input"), drop = document.createElement("button");
+      chip.className = "pill nodot info";
+      chip.append(p.name + (there(p.where) ? " · " + there(p.where) : "") + " ");
+      field.type = "hidden"; field.name = "person_ids"; field.value = p.id;
+      drop.type = "button"; drop.className = "chip-drop"; drop.textContent = "\u00d7"; drop.setAttribute("aria-label", "Remove " + p.name);
+      drop.addEventListener("click", () => chip.remove());
+      chip.append(field, drop);
+      chosenPeople.append(chip);
+    }, () => {});
+    planPerson.addEventListener("keydown", e => { if (e.key === "Enter") e.preventDefault(); });
+  }
+
+  /* Type a name, pick a person who agreed to phone calls. */
+  function findPeople(input, list, pick, changed) {
     let find = null;
-    person.addEventListener("input", () => {
-      personId = "";
+    input.addEventListener("input", () => {
+      changed();
       clearTimeout(find);
-      const term = person.value.trim();
-      if (term.length < 2) { people.hidden = true; return; }
+      const term = input.value.trim();
+      if (term.length < 2) { list.hidden = true; return; }
       find = setTimeout(async () => {
         let found = [];
         try { found = (await request(root.dataset.peopleUrl + "?q=" + encodeURIComponent(term))).people; } catch (e) { return; }
-        if (person.value.trim() !== term) return;
-        people.textContent = "";
+        if (input.value.trim() !== term) return;
+        list.textContent = "";
         (found.length ? found : [null]).forEach(p => {
           const li = document.createElement("li"), name = document.createElement("b"), sub = document.createElement("div");
-          if (!p) { li.className = "off small"; li.textContent = "No one with a phone number matches."; people.append(li); return; }
+          if (!p) { li.className = "off small"; li.textContent = "No one with a phone number matches."; list.append(li); return; }
           name.textContent = p.name;
           sub.className = "small muted";
-          sub.textContent = p.phone + (p.company ? " · " + p.company : "") + (p.blocked ? " · do not contact" : "");
+          sub.textContent = [p.phone, p.company, there(p.where), p.blocked ? "do not contact" : p.ai_ok ? "" : "no permission for calls recorded"].filter(Boolean).join(" · ");
           li.append(name, sub);
-          if (p.blocked) li.className = "off";
+          if (p.blocked || !p.ai_ok) li.className = "off";
           else {
-            const pick = () => { personId = String(p.id); person.value = p.name; people.hidden = true; };
+            const choose = () => { list.hidden = true; pick(p); };
             li.tabIndex = 0;
-            li.addEventListener("click", pick);
-            li.addEventListener("keydown", e => { if (e.key === "Enter") pick(); });
+            li.addEventListener("click", choose);
+            li.addEventListener("keydown", e => { if (e.key === "Enter") choose(); });
           }
-          people.append(li);
+          list.append(li);
         });
-        people.hidden = false;
+        list.hidden = false;
       }, 220);
     });
   }
@@ -286,7 +335,7 @@
         sub.className = "small muted";
         sub.textContent = f.site + " · " + known;
         li.append(name, sub);
-        const pick = () => { companyId = String(f.id); company.value = f.name; companies.hidden = true; chosen.textContent = f.site + ": " + known + ". " + (f.email ? "Email on file: " + f.email : "No email on file, so the agent may ask for one."); };
+        const pick = () => { companyId = String(f.id); company.value = f.name; companies.hidden = true; chosen.textContent = f.site + ": " + known + ". " + (f.email ? "Email on file: " + f.email : "No email on file, so the agent may ask for one.") + (there(f.where) ? " " + there(f.where) + "." : ""); };
         li.addEventListener("click", pick);
         li.addEventListener("keydown", e => { if (e.key === "Enter") pick(); });
         companies.append(li);

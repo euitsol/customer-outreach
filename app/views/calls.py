@@ -4,7 +4,7 @@ from sqlalchemy.orm import selectinload
 
 from app import config, settings as app_settings
 from app.channels import voice
-from app.crm import audit, calls as call_svc, people as people_svc
+from app.crm import audit, calls as call_svc, claude_calls, people as people_svc
 from app.models import Call, Person
 from app.views.common import actor, current_user, db, err, form_bool, get_or_404, int_arg, ok, paginate, settings_now
 
@@ -49,7 +49,10 @@ def people():
             .order_by(Person.last_activity_at.desc().nullslast(), Person.id.desc()).limit(8).all())
     return jsonify(people=[{"id": p.id, "name": p.display_name, "phone": p.phone,
                             "company": p.company.name if p.company else None,
-                            "blocked": bool(p.do_not_contact)} for p in rows])
+                            "blocked": bool(p.do_not_contact),
+                            "where": claude_calls.where(p),
+                            "ai_ok": any(c.channel == "phone" and c.status == "granted" for c in p.consents)}
+                           for p in rows])
 
 
 @bp.route("/calls/start", methods=["POST"])

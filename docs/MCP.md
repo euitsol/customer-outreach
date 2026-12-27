@@ -91,6 +91,11 @@ The server must be reachable over HTTPS.
 | `cancel_scheduled_email` | write | Cancel one that is still waiting |
 | `list_call_scripts` | read | Call scripts, and the team's own phones that may always be rung |
 | `save_call_script` | write | Create or change a call script |
+| `delete_call_script` | write | Delete a call script and its planned calls |
+| `list_ai_conversations`, `get_ai_conversation` | read | What the AI agent and Claude said on calls and in tests: words, actions, outcome, reply time, the agent's instructions |
+| `plan_ai_calls` | **send** | The AI agent phones one or more people (or your own phone), now or at a time |
+| `list_planned_calls` | read | Planned calls, what they wait for, how they went |
+| `cancel_planned_call` | write | Cancel a call that has not started |
 | `start_ai_call` | **send** | Ring somebody; Claude then talks. Returns the instructions for the call |
 | `ai_call_turn` | **send** | Say something on the call and wait for the answer |
 | `end_ai_call` | **send** | Say goodbye, hang up, store outcome and summary |
@@ -126,6 +131,13 @@ Any email body (`send_message`, `schedule_email`, campaign stages, templates) th
   Outbox.
 * Merge fields work in campaigns only. One-to-one emails need the final text; `{{...}}` is refused when scheduling.
 * Times are UTC, or carry an offset (`2026-11-03T15:30+06:00`). Results repeat the time in the CRM's timezone.
+
+### Reviewing and improving AI calls
+
+"Read this week's AI calls and tell me where people hung up. Suggest a better opening." → `list_ai_conversations`,
+`get_ai_conversation` (with `include_brief` when the agent said something odd), then `save_call_script` once you agree.
+"Let the agent call Orla, Ben and Mary tomorrow at 10 with the website review." → `plan_ai_calls`. The agent does the
+talking there; the section below is about calls on which Claude itself talks.
 
 ### Phone calls
 

@@ -56,7 +56,7 @@ def test_same_rules_as_every_ai_call(db, script, twilio, monkeypatch):  # noqa: 
     row = agent_phone.start(db, script, own_phone=OWN)
     db.commit()
     assert "MachineDetection" not in twilio.placed[0] and f"{voice.AGENT_PATH}/{row.id}" in twilio.placed[0]["Url"]
-    assert not row.by_claude and "outcome voicemail" in row.brief and "our team will email it" in row.brief
+    assert not row.by_claude and "outcome voicemail" in row.brief and "you will email it" in row.brief
     with pytest.raises(CallBlocked, match="still going on"):
         agent_phone.start(db, script, own_phone=OWN)
     db.rollback()

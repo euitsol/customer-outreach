@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Planned AI calls**: *Calls > AI agent > Planned calls* phones several people one after the other, now or at a set time.
+  A website without a recent report is checked before the call. Migration 0012.
+- The AI agent knows the person's name, role, business and the previous AI call, and tells people they will get an **email
+  about the conversation**: it writes it, and it goes out after 10 minutes in the Outbox (with the website report's link when
+  they asked for it). Can be switched off per script.
+- Claude (MCP) can read all AI conversations, delete scripts, and plan, list and cancel AI calls: `list_ai_conversations`,
+  `get_ai_conversation`, `delete_call_script`, `plan_ai_calls`, `list_planned_calls`, `cancel_planned_call`.
+- The AI agent page shows which number calls come from, and for each customer where they are and what time it is there.
 - **The AI agent can phone**: *Calls > AI agent > Let it phone* rings your own phone (a rehearsal) or a person who agreed to
   phone calls, with the same voice and script as the browser test. Promised reports and callbacks become tasks, and
   "don't call again" is recorded. Uses the existing `/agent-audio` address; no new setting or migration.

@@ -223,6 +223,13 @@ conversation says that the call was answered but its sound did not arrive, Twili
 `wss://<TRACK_BASE_URL host>/agent-audio` (Twilio Console > Monitor > Errors has the reason). Twilio bills the call and Media
 Streams per minute, Google the conversation. `CLAUDE_CALLS_PER_DAY` counts these calls too.
 
+Planned calls are placed by a thread of the `worker` container (log: `planned call <id>: called` / `skipped - <reason>`), and
+missing website reports are made by `site_checker`: both must run. Emails after calls go out through scheduled emails.
+
+**Caller ID.** All calls use one number: `TWILIO_VOICE_FROM`, or the WhatsApp sender's number when that is empty (*Integrations*
+shows it). Calls to another country may show a different number on the phone: carriers can replace a foreign caller ID, and
+Twilio cannot guarantee it. A Twilio number of the destination country is shown most reliably.
+
 ### Phone calls by Claude (MCP)
 
 Uses the same Twilio settings as the Calls page and the ordinary https webhooks (`/webhooks/twilio/voice/ai/...`); it

@@ -3,17 +3,20 @@
 Twilio rings the number and, once answered, streams the sound to the `caller` container (`app/caller.py`), which
 joins it to the model. Who may be called is decided by `claude_calls.approve`, the same rules as for Claude.
 On one of our own phones it is a rehearsal: what the agent promises is only written down. For anybody else it
-becomes work for the team (a task) or an opt-out; the agent never emails by itself.
+is done afterwards: the summary email is planned (`scheduled`, so it can still be stopped in the Outbox), a
+callback becomes a task, "don't call again" an opt-out.
 """
 import secrets
+from datetime import timedelta
 
-from app import config
+from app import config, settings as app_settings
 from app.channels import voice
 from app.clock import utcnow
-from app.crm import activities, audit, call_agent, calls, claude_calls, people as people_svc
+from app.crm import activities, audit, call_agent, calls, claude_calls, people as people_svc, scheduled, sitechecks
 from app.models import AgentCall
 
 AGENT = audit.Actor("system", label="AI agent")
+EMAIL_DELAY = timedelta(minutes=10)      # time to read the summary email in the Outbox, and stop it
 NO_SOUND = ("The call was answered, but its sound did not reach the AI agent. Check that the caller container runs and "
             "that /agent-audio is published (docs/OPERATIONS.md).")
 SORRY = "Sorry, I have a technical problem and have to end this call. Goodbye."
@@ -124,25 +127,58 @@ def finish(session, conversation_id, **result):
 
 
 def _keep_promises(session, row):
-    person = row.call.person
+    """Email, tasks and opt-out for what was agreed. The email waits in the Outbox for a while, so it can be stopped."""
+    person, args = row.call.person, {a["name"]: a["args"] for a in row.actions}
     who = {"person_id": person.id if person is not None else None, "company_id": row.company_id}
     name = person.display_name if person is not None else row.call.to_number
-    done = []
-    for action in row.actions:
-        args, text = action["args"], action["text"]
-        if action["name"] == "send_report":
-            text = f"Task for the team: email the website report to {args.get('email') or 'them'}"
-            activities.create_task(session, title=f"Email {name} the website report", due_at=utcnow(), priority="high",
-                                   notes=f"Promised by the AI agent on the phone. Address: {args.get('email') or 'ask them'}",
-                                   actor=AGENT, **who)
-        elif action["name"] == "book_callback":
-            text = f"Task for the team: call back, {args.get('when') or 'no time given'}"
-            activities.create_task(session, title=f"Call {name} back: {args.get('when') or 'no time given'}", due_at=utcnow(),
-                                   priority="high", notes=args.get("about") or row.summary, actor=AGENT, **who)
-        elif action["name"] == "mark_do_not_call":
-            text = "Will not be called again"
-        done.append({**action, "text": text})
-    row.actions = done
-    asked = row.outcome == "do_not_call" or any(a["name"] == "mark_do_not_call" for a in done)
-    if asked and person is not None:
-        people_svc.set_consent(session, person, "phone", "revoked", "Asked during an AI call", AGENT)
+    texts = {}
+    if "mark_do_not_call" in args or row.outcome == "do_not_call":
+        texts["mark_do_not_call"] = "Will not be called again"
+        if person is not None:
+            people_svc.set_consent(session, person, "phone", "revoked", "Asked during an AI call", AGENT)
+    elif row.outcome not in ("voicemail", "wrong_person") and ("send_report" in args or args.get("end_call", {}).get("email")):
+        done = _email(session, row, person, name, who, "send_report" in args, args.get("send_report", {}).get("email"),
+                      args.get("end_call", {}).get("email"))
+        texts["send_report"] = done
+        texts["end_call"] = f"Ended the call. {done}"
+    if "book_callback" in args:
+        when = args["book_callback"].get("when") or "no time given"
+        texts["book_callback"] = f"Task for the team: call back, {when}"
+        activities.create_task(session, title=f"Call {name} back: {when}", due_at=utcnow(), priority="high",
+                               notes=args["book_callback"].get("about") or row.summary, actor=AGENT, **who)
+    row.actions = [{**a, "text": texts.get(a["name"]) or ("Ended the call" if a["name"] == "end_call" else a["text"])}
+                   for a in row.actions]
+
+
+def _email(session, row, person, name, who, wants_report, address, text):
+    """Plan the promised email, or leave it to the team when it can't be written or addressed safely: a new address was
+    only heard over the phone, and a wrong one would send their conversation to a stranger."""
+    on_file = call_agent.email_on_file(session, person)
+    report = None
+    if wants_report and row.company is not None and call_agent.website_facts(session, row.company):
+        report = sitechecks.report_url(sitechecks.share(session, row.company))
+    same = not address or (on_file or "").lower() == address.strip().lower()
+    problem = None
+    if not on_file or on_file != person.email or not same:
+        problem = f"new address, heard on the phone: {address}" if address else "no email address"
+    elif wants_report and not report:
+        problem = "there is no website report yet"
+    if problem is None:
+        lines = [f"Hi {person.first_name}," if person.first_name else "Hi,",
+                 text or "Thank you for your time on the phone today."]
+        if report:
+            lines.append(f"Here is the report about your website:\n{report}")
+        if not app_settings.load(session)["signature"]:
+            company = row.script.caller_company if row.script else ""
+            lines.append(f"Best regards\n{company}".strip())
+        try:
+            mail = scheduled.create(session, person, body="\n\n".join(lines), send_at=utcnow() + EMAIL_DELAY,
+                                    only_if_no_reply=False, subject="Our call today", actor=AGENT)
+            return f"Email to {person.email}{' with the website report' if report else ''} planned (Outbox, email {mail.id})"
+        except ValueError as e:
+            problem = str(e)
+    activities.create_task(session, title=f"Email {name}{' the website report' if wants_report else ' about the call'}",
+                           due_at=utcnow(), priority="high", actor=AGENT, **who,
+                           notes=f"Promised by the AI agent on the phone; not sent by itself: {problem}.\n"
+                                 f"Address: {address or on_file or 'ask them'}\n\n{text or ''}".strip())
+    return f"Task for the team: email {name} ({problem})"
