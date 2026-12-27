@@ -16,6 +16,7 @@ say() { echo -e "\033[1;34m==>\033[0m $1"; }
 fail() { echo -e "\033[1;31mERROR:\033[0m $1" >&2; exit 1; }
 
 DOMAIN="${1:-$(sed -n 's#^TRACK_BASE_URL=[\"'"'"']*https*://\([^/:"'"'"' ]*\).*#\1#p' .env 2>/dev/null | tail -1)}"
+DOMAIN="${DOMAIN//[[:space:]]/}"          # an .env saved on Windows ends its lines with an invisible character
 [ -n "$DOMAIN" ] || fail "Give the domain: sudo bash $0 panel.example.com"
 CONF="$LSWS/conf/vhosts/$DOMAIN/vhost.conf"
 [ -f "$CONF" ] || fail "$CONF not found. Is $DOMAIN a website in CyberPanel on this server?"
