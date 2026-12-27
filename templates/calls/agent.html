@@ -2,9 +2,10 @@
 {% from "_macros.html" import icon, pager, csrf_field %}
 {% block title %}AI agent{% endblock %}
 {% macro planned_row(p) %}<tr>
+          <td class="check">{% if p.status in ('waiting', 'planned') %}<input type="checkbox" class="plan-check" name="ids" value="{{ p.id }}" form="plan-bulk" aria-label="Tick {{ p.person.display_name if p.person else p.own_phone }}" data-waiting="{{ 1 if p.status == 'waiting' else 0 }}">{% endif %}</td>
           <td>{% if p.person %}<a class="primary" href="{{ url_for('people.detail', person_id=p.person_id) }}">{{ p.person.display_name }}</a>{% else %}<span class="primary">Your phone {{ p.own_phone }}</span>{% endif %}<div class="sub">{{ p.script.name }}</div></td>
           <td class="nowrap small">{{ p.call_at|dt }}{% set t = there(p) %}{% if t and t.time %}<div class="sub">{{ t.time }} there{% if t.place %}, {{ t.place }}{% endif %}</div>{% endif %}
-            {% if p.status in ('waiting', 'planned') %}{% set f = time_field(p) %}<details class="mt1"><summary>Change time</summary>
+            {% if p.status in ('waiting', 'planned') %}{% set f = time_field(p) %}<details class="mt1 change-time"><summary>Change time</summary>
               <form method="post" action="{{ url_for('call_agent.change_time', row_id=p.id) }}" class="stack mt1">{{ csrf_field() }}
                 <input type="datetime-local" name="call_at" value="{{ f.value }}" required aria-label="New time" style="max-width:195px">
                 {% if f.theirs %}<select name="clock" aria-label="Whose time" style="max-width:195px"><option value="theirs">in their time</option><option value="ours">in our time ({{ our_zone }})</option></select>{% endif %}
@@ -70,16 +71,24 @@
           <div class="row"><button class="btn btn-primary">Plan calls</button><span class="small muted">Called one after the other, from {{ caller_id }}. People who have not agreed yet go on the list too, and are called once they said yes.</span></div>
         </form>
         {% else %}<p class="small muted">Write a script and set up phone calls first.</p>{% endif %}</div>
+      <form method="post" action="{{ url_for('call_agent.bulk_plan') }}" id="plan-bulk" class="bulkbar hidden" style="margin:12px 16px 0">{{ csrf_field() }}
+        <b><span data-el="plan-count">0</span> ticked</b>
+        <select name="how" aria-label="How they agreed">{% for k, label in said_yes.items() %}<option value="{{ k }}">said yes {{ label }}</option>{% endfor %}</select>
+        <button class="btn btn-sm" name="action" value="agreed" data-el="plan-yes" data-confirm="Did every ticked person say yes to a call by your AI assistant? This is saved as their permission, with your name. Calls whose time has passed go out as soon as possible, one after the other.">They all said yes</button>
+        <span class="sep"></span>
+        <button class="btn btn-sm btn-danger" name="action" value="remove" data-confirm="Take the ticked calls off the list?">Remove</button>
+        <a href="#" data-el="plan-clear">Clear</a>
+      </form>
       <div id="planned-list">
       {% if upcoming %}<div class="row small mt2" style="padding:0 16px">{% set waiting_n = upcoming|selectattr('status', 'equalto', 'waiting')|list|length %}
         {% if waiting_n %}<span class="pill nodot warn">{{ waiting_n }} waiting for their yes</span>{% endif %}
         {% if upcoming|length - waiting_n %}<span class="pill nodot info">{{ upcoming|length - waiting_n }} planned</span>{% endif %}</div>
-      <div class="table-wrap mt1"><table class="tbl"><thead><tr><th>Whom</th><th>When</th><th>State</th><th></th></tr></thead><tbody>
+      <div class="table-wrap mt1"><table class="tbl"><thead><tr><th class="check"><input type="checkbox" class="plan-check-all" aria-label="Tick all"></th><th>Whom</th><th>When</th><th>State</th><th></th></tr></thead><tbody>
         {% for p in upcoming %}{{ planned_row(p) }}{% endfor %}
       </tbody></table></div>
       {% elif planned %}<p class="small muted" style="padding:12px 16px 0">Nothing planned right now.</p>{% endif %}
       {% if done %}<details class="fold" style="padding:8px 16px 14px"><summary>Done in the last 7 days ({{ done|length }})</summary>
-        <div class="table-wrap mt1"><table class="tbl"><thead><tr><th>Whom</th><th>When</th><th>State</th><th></th></tr></thead><tbody>
+        <div class="table-wrap mt1"><table class="tbl"><thead><tr><th class="check"></th><th>Whom</th><th>When</th><th>State</th><th></th></tr></thead><tbody>
           {% for p in done %}{{ planned_row(p) }}{% endfor %}
         </tbody></table></div></details>{% endif %}</div>
     </div>
@@ -153,7 +162,7 @@
 </div>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='agent-listen.js') }}?v=3"></script>
-<script src="{{ url_for('static', filename='agent-live.js') }}?v=4"></script>
+<script src="{{ url_for('static', filename='agent-live.js') }}?v=5"></script>
 {% if voice_ready %}<script>
 (async function () {
   const box = document.getElementById("balance"), out = box.querySelector('[data-el="twilio"]');

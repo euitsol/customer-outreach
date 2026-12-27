@@ -515,3 +515,21 @@ def test_planning_on_the_page(db, script, twilio):  # noqa: F811
     assert c.post("/calls/agent/website", data={"company_id": new.company_id}, headers=head).get_json() == {"ready": False}
     assert "status_url" in c.post("/calls/agent/phone", data={"script_id": script.id, "person_id": new.id, "anyway": "1"},
                                   headers=head).get_json()
+
+
+def test_bulk_yes_and_remove(db, script):  # noqa: F811
+    people = [customer(db, f"Bulk{i}", f"+35387123460{i}", consent=None) for i in range(3)]
+    rows = planned_calls.create(db, script, people, call_at=utcnow() + timedelta(minutes=1))
+    later = utcnow() + timedelta(days=1)
+    db.commit()
+    assert [r.status for r in rows] == ["waiting"] * 3
+    with pytest.raises(ValueError, match="how they agreed"):
+        planned_calls.bulk(db, rows, "agreed")
+    with pytest.raises(ValueError, match="Choose what to do"):
+        planned_calls.bulk(db, rows, "delete_everything")
+    assert planned_calls.bulk(db, rows[:2], "agreed", "whatsapp", now=later) == (2, 0)
+    assert [r.status for r in rows] == ["planned", "planned", "waiting"]
+    assert planned_calls.bulk(db, rows, "agreed", "phone", now=later) == (1, 2)       # two had said yes already
+    assert planned_calls.bulk(db, rows, "remove") == (3, 0) and {r.status for r in rows} == {"cancelled"}
+    assert planned_calls.bulk(db, rows, "remove") == (0, 3)
+    db.commit()

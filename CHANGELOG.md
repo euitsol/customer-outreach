@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Planned AI calls: tick several and press *They all said yes* or *Remove*.
 - AI phone calls: the agent waits for their hello, hangs up on answering machines at once without a word, and no longer
   says the report "has been sent" during the call.
 - AI agent page: finished planned calls folded under *Done*, counts of what waits, past conversations in tabs by result,

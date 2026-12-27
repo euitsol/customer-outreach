@@ -246,6 +246,29 @@ def agreed(row_id):
     return redirect(url_for("call_agent.index") + "#planned")
 
 
+@bp.route("/calls/agent/plan/bulk", methods=["POST"])
+def bulk_plan():
+    """The ticked calls on the list: they all said yes, or take them off."""
+    sess, form = db(), request.form
+    ids = form_ids("ids")
+    rows = sess.query(PlannedCall).filter(PlannedCall.id.in_(ids)).order_by(PlannedCall.call_at).all() if ids else []
+    if not rows:
+        err("Tick at least one call first.")
+        return redirect(url_for("call_agent.index") + "#planned")
+    action = form.get("action")
+    try:
+        done, left = planned_calls.bulk(sess, rows, action, form.get("how"), actor())
+        sess.commit()
+    except ValueError as e:
+        sess.rollback()
+        err(str(e))
+        return redirect(url_for("call_agent.index") + "#planned")
+    what = {"agreed": f"Saved: {done} said yes. The AI calls them within your calling hours, on their clock.",
+            "remove": f"Taken {done} off the list."}[action]
+    ok(what + (f" {left} could not be changed any more (already called, planned or removed)." if left else ""))
+    return redirect(url_for("call_agent.index") + "#planned")
+
+
 @bp.route("/calls/agent/plan/<int:row_id>/time", methods=["POST"])
 def change_time(row_id):
     """Another time for a call on the list, typed in their time or in ours."""

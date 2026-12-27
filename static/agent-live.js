@@ -87,7 +87,7 @@
   /* Planned calls and past conversations: take the fresh lists out of the same page; what is typed in forms stays. */
   async function renew() {
     const list = document.getElementById("planned-list");
-    if (list && list.querySelector("details[open]")) return false;        // a new time is being typed: renew afterwards
+    if (list && list.querySelector("details.change-time[open], .plan-check:checked")) return false;   // being typed in or ticked: later
     const resp = await fetch(location.href, { credentials: "same-origin" });
     if (!resp.ok) return false;
     const fresh = new DOMParser().parseFromString(await resp.text(), "text/html");
@@ -118,6 +118,28 @@
       } catch (e) { note.textContent = "The live view lost its connection; trying again…"; }
     }
     timer = setTimeout(ask, wait);
+  }
+
+  /* Ticking planned calls for the bar above the list ("They all said yes", "Remove"). */
+  const bar = document.getElementById("plan-bulk");
+  function ticked() {
+    const all = [...document.querySelectorAll(".plan-check")], on = all.filter(c => c.checked);
+    bar.querySelector('[data-el="plan-count"]').textContent = on.length;
+    bar.classList.toggle("hidden", !on.length);
+    bar.querySelector('[data-el="plan-yes"]').disabled = !on.some(c => c.dataset.waiting === "1");
+    const master = document.querySelector(".plan-check-all");
+    if (master) { master.checked = on.length && on.length === all.length; master.indeterminate = on.length && on.length < all.length; }
+  }
+  if (bar) {
+    document.addEventListener("change", e => {
+      if (e.target.classList.contains("plan-check-all")) document.querySelectorAll(".plan-check").forEach(c => { c.checked = e.target.checked; });
+      if (e.target.classList.contains("plan-check-all") || e.target.classList.contains("plan-check")) ticked();
+    });
+    bar.querySelector('[data-el="plan-clear"]').addEventListener("click", e => {
+      e.preventDefault();
+      document.querySelectorAll(".plan-check").forEach(c => { c.checked = false; });
+      ticked();
+    });
   }
 
   document.addEventListener("ai-call-started", ask);        // agent.js: started on this very page

@@ -109,6 +109,27 @@ def agreed(session, row, how, actor=None, now=None):
     return row
 
 
+def bulk(session, rows, action, how=None, actor=None, now=None):
+    """'agreed' or 'remove' for several calls on the list. Calls that are past that step are left alone. Returns
+    (done, left). No commit."""
+    if action not in ("agreed", "remove"):
+        raise ValueError("Choose what to do with the ticked calls.")
+    if action == "agreed" and how not in SAID_YES:
+        raise ValueError("Say how they agreed.")
+    done = left = 0
+    for row in rows:
+        session.refresh(row)                            # one yes moves a person's other calls on too
+        try:
+            if action == "agreed":
+                agreed(session, row, how, actor, now)
+            else:
+                cancel(session, row, actor)
+            done += 1
+        except ValueError:
+            left += 1
+    return done, left
+
+
 def _release(session, now):
     """Move waiting calls on once the person decided, wherever that was recorded."""
     waiting = (session.query(PlannedCall, Consent.status, Person.do_not_contact).join(Person, Person.id == PlannedCall.person_id)
