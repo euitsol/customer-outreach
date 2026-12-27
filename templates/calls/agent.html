@@ -78,7 +78,7 @@
       <div class="row">{% for d in days %}<label class="check"><input type="checkbox" name="days" value="{{ loop.index0 }}" {{ 'checked' if loop.index0 in hours.days }}><span>{{ d }}</span></label>{% endfor %}</div>
       <div class="row"><label class="field"><span class="lbl">From</span><input type="time" name="start" value="{{ hours.start }}" required></label>
         <label class="field"><span class="lbl">Until</span><input type="time" name="end" value="{{ hours.end }}" required></label></div>
-      <label class="check"><input type="checkbox" name="record" value="1" {{ 'checked' if record_calls }}><span>Record the AI agent's phone calls. The agent tells them first, and you play the recording on the conversation's page. Twilio keeps it (a small charge per minute).</span></label>
+      <label class="check"><input type="checkbox" name="record" value="1" {{ 'checked' if record_calls }}><span>Record calls to customers too. The agent says so in its first sentence ("this call is recorded"). Calls to your own phones are always recorded, without that sentence. Play them on the conversation's page; they are deleted after {{ keep_days }} days.</span></label>
       <div class="row"><button class="btn btn-primary btn-sm">Save</button><span class="small muted">Planned calls outside these hours wait for the next open time. Your own phones can be called at any time.</span></div>
     </form>
 

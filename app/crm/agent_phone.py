@@ -8,6 +8,7 @@ callback becomes a task, "don't call again" an opt-out.
 """
 import hashlib
 import hmac
+import os
 import secrets
 import time
 
@@ -42,7 +43,7 @@ def start(session, script, person=None, own_phone=None, company=None, actor=None
     if not call_agent.configured():
         raise ValueError("The AI agent is not set up yet: GEMINI_API_KEY is missing.")
     call, person, company = claude_calls.approve(session, person, own_phone, company, actor, now)
-    record = app_settings.load(session)["ai_call_record"]
+    record = app_settings.load(session)["ai_call_record"] and own_phone is None      # our own phones: silently, always
     row = AgentCall(script_id=script.id, company_id=company.id if company is not None else None,
                     user_id=actor.user_id if actor is not None else None, call_id=call.id, turn="dialling", status="waiting",
                     ticket_hash=call_agent.hash_ticket(secrets.token_urlsafe(32)),       # the real one is made on answer
@@ -52,8 +53,7 @@ def start(session, script, person=None, own_phone=None, company=None, actor=None
     session.flush()
     try:
         # the agent ends the call itself at its time limit; Twilio's is the safety net
-        call.external_id = voice.place_call(call.to_number, f"{voice.AGENT_PATH}/{row.id}", script.max_minutes * 60 + 20,
-                                            record=record)
+        call.external_id = voice.place_call(call.to_number, f"{voice.AGENT_PATH}/{row.id}", script.max_minutes * 60 + 20)
     except voice.VoiceError as e:
         raise ValueError(f"The call could not be placed. {e}") from None
     audit.record(session, actor, "ai_call", "call", call.id, {"to": call.to_number, "script": script.name,
@@ -68,6 +68,26 @@ def hang_up(session, row):
             voice.hang_up(row.call.external_id)
         except voice.VoiceError as e:
             raise ValueError(str(e)) from None
+
+
+# ---------------------------------------------------------------------- recording
+
+def records(session, row):
+    """Is this call recorded on our server? Our own phones always are (for rehearsals); customers only when they were
+    told in the agent's first sentence (setting `ai_call_record`). Never Claude's calls: Twilio does their talking."""
+    if row.call is None or row.by_claude:
+        return False
+    return call_agent.recorded(row) or row.call.to_number in claude_calls.own_phones(session)
+
+
+def recording_path(conversation_id):
+    return os.path.join(config.RECORDINGS_DIR, f"{int(conversation_id)}.wav")
+
+
+def recording(conversation_id):
+    """The recording's file, or None (not recorded, not ready yet, or deleted after RECORDING_DAYS)."""
+    path = recording_path(conversation_id)
+    return path if os.path.isfile(path) else None
 
 
 # ---------------------------------------------------------------------- listening in

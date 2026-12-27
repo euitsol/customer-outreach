@@ -14,7 +14,9 @@ sound of both sides, which is not kept anywhere.
 """
 import asyncio
 import json
+import os
 import sys
+import time
 import traceback
 
 import uvicorn
@@ -28,7 +30,7 @@ from app.crm import agent_phone, call_agent, call_email
 from app.db import SessionLocal, init_db
 from app.voice_agent.conversation import Conversation
 from app.voice_agent.gemini import MIC_RATE, GeminiSession, ModelError
-from app.voice_agent.phone import PhoneLine
+from app.voice_agent.phone import PhoneLine, Recorder
 
 PATH = "/agent-audio"
 TICKET_SECONDS = 10
@@ -99,7 +101,7 @@ def _join(call_id, ticket):
     def work(session):
         call = call_agent.join(session, call_id, ticket)
         return call and {"id": call.id, "brief": call.brief, "voice": call.voice, "language": call.language,
-                         "seconds": call.max_minutes * 60}
+                         "seconds": call.max_minutes * 60, "record": agent_phone.records(session, call)}
     return _in_session(work)
 
 
@@ -216,6 +218,18 @@ async def _listen(ws, hello):
         await asyncio.gather(*jobs, return_exceptions=True)
 
 
+def _save_recording(recorder, call_id):
+    """Write the recording and delete those older than RECORDING_DAYS. A full disk loses the recording, not the call."""
+    try:
+        recorder.save(agent_phone.recording_path(call_id))
+        too_old = time.time() - config.RECORDING_DAYS * 86400
+        for entry in os.scandir(config.RECORDINGS_DIR):
+            if entry.name.endswith((".wav", ".part")) and entry.stat().st_mtime < too_old:
+                os.remove(entry.path)
+    except OSError as e:
+        print(f"Recording of AI call {call_id} not saved: {e}", file=sys.stderr, flush=True)
+
+
 def _finish_test(session, call_id, **result):
     """A browser test is over: store it, with the email as it would be."""
     row = call_agent.finish(session, call_id, **result)
@@ -262,6 +276,8 @@ async def agent_audio(ws):
     if isinstance(line, PhoneLine):
         _listeners[call["id"]] = set()
         line.overheard = _share(call["id"])
+        if call["record"]:
+            line.recorder = Recorder()
     try:
         await _talk(line, call, store)
     finally:
@@ -272,6 +288,8 @@ async def agent_audio(ws):
         await ws.close()
     except (RuntimeError, WebSocketDisconnect):
         pass                                        # already closed from the other side
+    if isinstance(line, PhoneLine) and line.recorder:
+        await asyncio.to_thread(_save_recording, line.recorder, call["id"])
     await _write_email(call["id"])
 
 

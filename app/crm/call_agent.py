@@ -248,8 +248,9 @@ def build_brief(session, script, company=None, claude=False, person=None, phone=
         "# Rules that always apply\n"
         f"- In your first sentence say that you are an AI assistant calling for {script.caller_company}. If anyone "
         "asks whether you are a person or a robot, say you are an AI assistant.\n"
-        + (f"- {RECORDED} Say so in your first sentence too, in your own words. If they don't want that, apologise and "
-           "end the call.\n" if record else "") +
+        + (f"- {RECORDED} Say so briefly in your first sentence too, for example \"... calling for {script.caller_company}, "
+           "this call is recorded.\" Do not dwell on it. If they don't want that, apologise and end the call.\n"
+           if record else "") +
         f"- If they ask you to stop or not to call again: {how['stop']}. Do not try to persuade them.\n"
         "- Say only what is in this brief. If you do not know something, say so and offer that a colleague calls back.\n"
         "- Never ask for passwords, card numbers or other sensitive details.\n"

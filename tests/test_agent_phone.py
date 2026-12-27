@@ -3,7 +3,9 @@ import asyncio
 import base64
 import json
 import math
+import os
 import time
+import wave
 from array import array
 
 import pytest
@@ -11,7 +13,7 @@ from starlette.testclient import TestClient
 
 from app import caller, config, settings as app_settings
 from app.channels import voice
-from app.crm import agent_phone, call_agent, people as people_svc
+from app.crm import agent_phone, call_agent, claude_calls, people as people_svc
 from app.crm.calls import CallBlocked
 from app.models import AgentCall, AuditLog, Company, Task
 from app.voice_agent import phone
@@ -248,34 +250,84 @@ def test_listening_to_a_call(db, script, twilio, monkeypatch):  # noqa: F811
     assert c.post(url, headers=head).status_code == 409                               # over
 
 
-def test_recording_a_call_when_switched_on(db, script, twilio, monkeypatch):  # noqa: F811
-    row = agent_phone.start(db, script, own_phone=OWN)
+def test_the_recorder_puts_both_sides_where_they_were_heard(tmp_path):
+    r = phone.Recorder()
+    r.heard(array("h", [1000] * 800))                         # 0.1 s of them
+    r.said(phone.ToPhone()(bytes(2 * 4800)))                  # 0.2 s of silence from us, starting at 0.1 s
+    assert len(r.us) == 2400
+    r.heard(array("h", [1000] * 800))
+    r.clear()                                                 # interrupted after 0.2 s: the rest was never played
+    assert len(r.us) == 1600
+    path = str(tmp_path / "x" / "1.wav")
+    assert r.save(path) == 0.2
+    with wave.open(path) as w:
+        assert (w.getframerate(), w.getnchannels(), w.getnframes()) == (8000, 1, 1600)
+
+
+def test_who_is_recorded(db, script, twilio, monkeypatch):  # noqa: F811
+    cust = person(db, "rec@agent.example", "+35312345799")
+    monkeypatch.setattr(claude_calls, "check_agreed", lambda *a: None)
+    monkeypatch.setattr(claude_calls, "check_hours", lambda *a: None)
+    rehearsal = agent_phone.start(db, script, own_phone=OWN)
     db.commit()
-    assert "Record" not in twilio.placed[-1] and not call_agent.recorded(row) and "sound is not recorded" in row.brief
-    row.turn, row.status = "over", "completed"
+    assert agent_phone.records(db, rehearsal) and not call_agent.recorded(rehearsal)       # silently
+    assert "Record" not in twilio.placed[-1]                                                   # Twilio does not record
+    rehearsal.turn = "over"
+    db.commit()
+    quiet = agent_phone.start(db, script, person=cust, now=MONDAY_NOON)
+    db.commit()
+    assert not agent_phone.records(db, quiet) and "sound is not recorded" in quiet.brief
+    quiet.turn = "over"
     app_settings.save_many(db, {"ai_call_record": True})
     db.commit()
     try:
-        again = agent_phone.start(db, script, own_phone=OWN)
+        told = agent_phone.start(db, script, person=cust, now=MONDAY_NOON)
         db.commit()
-        assert twilio.placed[-1]["Record"] == "true" and call_agent.recorded(again) and "first sentence too" in again.brief
-        app.config["TESTING"] = True
-        c = app.test_client()
-        c.post("/login", data={"username": "admin", "password": "secret"})
-        assert c.get(f"/calls/agent/tests/{row.id}/recording.mp3").status_code == 404           # not recorded
-        asked = []
-        monkeypatch.setattr(voice, "recording", lambda sid: asked.append(sid) or b"ID3mp3")
-        got = c.get(f"/calls/agent/tests/{again.id}/recording.mp3")
-        assert got.status_code == 200 and got.mimetype == "audio/mpeg" and got.data == b"ID3mp3"
-        assert asked == [again.call.external_id]
-        again.turn = "over"
-        db.commit()
-        assert "recording.mp3" in c.get(f"/calls/agent/tests/{again.id}").get_data(as_text=True)
-        monkeypatch.setattr(voice, "recording", lambda sid: None)
-        assert c.get(f"/calls/agent/tests/{again.id}/recording.mp3").status_code == 404
+        assert agent_phone.records(db, told) and "this call is recorded" in told.brief
     finally:
         app_settings.save_many(db, {"ai_call_record": False})
         db.commit()
+
+
+def test_a_recorded_call_plays_on_its_page(db, script, twilio, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(caller, "GeminiSession", lambda *a: FakeModel([0.3, ("audio", bytes(4800)), 0.3, *END]))
+    row = agent_phone.start(db, script, own_phone=OWN)
+    db.commit()
+    ticket, sound = ticket_of(answer(row)), base64.b64encode(b"\xff" * 160).decode()
+    with TestClient(caller.app) as http, http.websocket_connect(caller.PATH) as line:
+        line.send_json({"event": "connected", "protocol": "Call"})
+        line.send_json({"event": "start", "streamSid": "MZ1", "start": {
+            "streamSid": "MZ1", "customParameters": {"id": str(row.id), "ticket": ticket}}})
+        for _ in range(20):
+            line.send_json({"event": "media", "streamSid": "MZ1", "media": {"payload": sound}})
+        while (message := json.loads(line.receive()["text"]))["event"] != "mark":
+            pass
+        line.send_json({"event": "mark", "streamSid": "MZ1", "mark": message["mark"]})
+        while True:
+            try:
+                line.receive()
+            except Exception:
+                break
+    path = agent_phone.recording(row.id)
+    assert path and path.endswith(f"/{row.id}.wav")
+    app.config["TESTING"] = True
+    c = app.test_client()
+    c.post("/login", data={"username": "admin", "password": "secret"})
+    got = c.get(f"/calls/agent/tests/{row.id}/recording.wav")
+    assert got.status_code == 200 and got.mimetype == "audio/wav" and got.data[:4] == b"RIFF"
+    assert "recording.wav" in c.get(f"/calls/agent/tests/{row.id}").get_data(as_text=True)
+    assert c.get(f"/calls/agent/tests/{row.id + 1}/recording.wav").status_code == 404
+
+
+def test_old_recordings_are_deleted(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "RECORDINGS_DIR", str(tmp_path))
+    old = tmp_path / "1.wav"
+    old.write_bytes(b"x")
+    os.utime(old, (0, 0))
+    r = phone.Recorder()
+    r.heard(array("h", [0] * 80))
+    caller._save_recording(r, 2)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["2.wav"]
 
 
 def test_a_listening_ticket_expires(monkeypatch):

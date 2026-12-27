@@ -7,7 +7,9 @@ import asyncio
 import base64
 import json
 import math
+import os
 import time
+import wave
 from array import array
 from operator import mul
 
@@ -66,6 +68,42 @@ class ToPhone:
         return bytes(out)
 
 
+class Recorder:
+    """Both sides of a phone call, as Twilio plays them: their sound arrives in real time and sets the clock; ours is
+    placed where it starts playing, and what an interruption cleared is dropped again."""
+
+    def __init__(self):
+        self.them, self.us = array("h"), array("h")
+
+    def heard(self, samples):
+        self.them.extend(samples)
+
+    def said(self, ulaw):
+        if len(self.us) < len(self.them):
+            self.us.extend(array("h", bytes(2 * (len(self.them) - len(self.us)))))
+        self.us.extend(from_ulaw(ulaw))
+
+    def clear(self):
+        del self.us[len(self.them):]                # Twilio dropped what was not played yet
+
+    def save(self, path):
+        """One WAV file (8 kHz, both sides mixed), written whole or not at all. Returns the seconds recorded."""
+        them, us = self.them, self.us
+        size = max(len(them), len(us))
+        mixed = array("h", bytes(2 * size))
+        for i in range(size):
+            value = (them[i] if i < len(them) else 0) + (us[i] if i < len(us) else 0)
+            mixed[i] = 32767 if value > 32767 else -32768 if value < -32768 else value
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with wave.open(path + ".part", "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(RATE)
+            out.writeframes(mixed.tobytes())
+        os.replace(path + ".part", path)
+        return size / RATE
+
+
 class PhoneLine:
     """The person on the phone, on the other end of Twilio's WebSocket."""
     rate = RATE
@@ -77,6 +115,7 @@ class PhoneLine:
         self._heard_until = 0           # when the speech sent so far has been played
         self._last_loud, self._waiting, self._delays = 0, False, []
         self.overheard = lambda who, sound: None      # who: person (8 kHz) | agent (24 kHz) | clear
+        self.recorder = None                            # a Recorder when this call is recorded
 
     async def _next(self):
         """Twilio's next message, or None when the connection is gone."""
@@ -111,6 +150,8 @@ class PhoneLine:
                 if samples:
                     self._listen_for_voice(samples)
                     self.overheard("person", samples.tobytes())
+                    if self.recorder:
+                        self.recorder.heard(samples)
                     return samples.tobytes()
         return None
 
@@ -137,11 +178,15 @@ class PhoneLine:
         self._waiting = False
         self._heard_until = max(self._heard_until, now) + len(sound) / RATE
         self.overheard("agent", pcm)
+        if self.recorder:
+            self.recorder.said(sound)
         await self._send(event="media", media={"payload": base64.b64encode(sound).decode()})
 
     async def clear(self):
         self._heard_until = 0
         self.overheard("clear", b"")
+        if self.recorder:
+            self.recorder.clear()
         await self._send(event="clear")
 
     async def show(self, **event):

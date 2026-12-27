@@ -17,8 +17,11 @@ import pytest  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def no_waiting_and_no_text_model(monkeypatch):
-    """The end of a conversation is not waited for, and no test asks Google for an email text."""
+def no_waiting_and_no_text_model(monkeypatch, tmp_path):
+    """The end of a conversation is not waited for, no test asks Google for an email text, recordings go to a
+    temporary folder."""
+    from app import config
+    monkeypatch.setattr(config, "RECORDINGS_DIR", str(tmp_path / "recordings"))
     from app.crm import call_email
     from app.voice_agent import conversation, gemini
 

@@ -58,10 +58,12 @@ While you talk you see the words, and how long its last reply took.
 
 Under **Live** at the top of the page you see every AI call while it happens: whom it rings, how long it lasts and every word, a second or two after it is written down. You don't need to refresh. The words of the agent can appear a little before they are spoken.
 
-* **Listen** lets you hear both sides while they talk. They can't hear you. Press it while the phone rings and the sound starts when they pick up; the next calls are heard too, until you press **Stop listening** or leave the page. Nothing is recorded, so you can't play a call back later.
+* **Listen** lets you hear both sides while they talk. They can't hear you. Press it while the phone rings and the sound starts when they pick up; the next calls are heard too, until you press **Stop listening** or leave the page. Listening records nothing; recordings are below.
 * If somebody asks, the agent says that the sound is not recorded, that the words are written down and that a colleague may be listening. In some countries and US states you must tell people beforehand that somebody listens: check this for the places you call, and add a sentence to the script's opening if you need it.
 * Calls on which Claude itself talks can't be listened to.
-* **Recording**: tick *Record the AI agent's phone calls* under **Calling hours** and press **Save**. The agent then says in its first sentence that the call is recorded, and the conversation's page gets a player a minute or so after the call. The recording stays at Twilio (a small charge per minute); delete old ones in the Twilio console. In Ireland and the UK people must be told before you record, which the agent does; some US states need everybody's agreement, so leave recording off for those calls if you are unsure.
+* **Recordings** are kept on our own server (no charge) and play on the conversation's page right after the call. They are deleted after 30 days.
+  * Calls to **your own phones** are always recorded, and the agent says nothing about it.
+  * Calls to **customers** are recorded only if you tick *Record calls to customers too* under **Calling hours**. The agent then adds a few words to its first sentence: "this call is recorded". The law requires telling them (in Ireland and the UK, and some US states need everybody's agreement), so customers are never recorded without that sentence.
 * **Hang up** ends the call at once.
 * When the call is over, the result and what the agent did stay there until the next call. The lists below renew themselves.
 * It shows calls started by anybody, planned calls and calls by Claude too.

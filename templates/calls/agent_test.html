@@ -14,8 +14,8 @@
     {% if call.status in ('waiting', 'live') and call.turn != 'over' %}<div id="live" data-url="{{ url_for('call_agent.live') }}" data-only="{{ call.id }}"><span class="small muted" data-el="note">Waiting for the first words…</span><div data-el="calls" aria-live="polite"></div></div>
     {% elif call.transcript %}<div class="agent-talk full">{% for t in call.transcript %}<div class="said {{ 'agent' if t.who == 'agent' else 'person' }}"><b>{{ 'Agent' if t.who == 'agent' else ('Them' if call.call_id else 'You') }}</b>{{ t.text }}</div>{% endfor %}</div>
     {% else %}<p class="muted">Nothing was said.</p>{% endif %}
-    {% if recorded and call.turn == 'over' %}<div class="mt2"><audio controls preload="none" style="width:100%" src="{{ url_for('call_agent.recording', call_id=call.id) }}"></audio>
-      <div class="small muted">The recording, played from Twilio. It can take a minute after the call before it is ready.</div></div>{% endif %}
+    {% if recorded %}<div class="mt2"><audio controls preload="metadata" style="width:100%" src="{{ url_for('call_agent.recording', call_id=call.id) }}"></audio>
+      <div class="small muted">The recording, kept on our server for {{ keep_days }} days.</div></div>{% endif %}
     <details class="fold mt2"><summary>What the agent was told</summary><pre class="agent-brief">{{ call.brief }}</pre></details>
   </div>
   <div class="card card-pad"><div class="section-title"><h2>Result</h2></div>

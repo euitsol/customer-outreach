@@ -146,9 +146,12 @@ which was polling the row, returns them to Claude; Claude's next words replace t
 The two processes only share the database row. No answer in 27 seconds: Twilio apologises and hangs up by itself.
 `.../machine` ends a call answered by a machine; `/voice/status` closes the row.
 
-**Recording** (setting `ai_call_record`): `agent_phone.start` asks Twilio to record (`Record`, dual channel) and puts
-`call_agent.RECORDED` in the brief, which is also how a conversation knows it was recorded. Twilio keeps the file;
-`/calls/agent/tests/<id>/recording.mp3` fetches it from Twilio on each play (`voice.recording`), nothing is stored here.
+**Recording** (`voice_agent.phone.Recorder`): the caller service keeps both sides of a phone call as Twilio plays them
+(their sound sets the clock, ours is placed where it starts, an interruption drops what was not played) and writes one
+8 kHz WAV to `RECORDINGS_DIR/<agent_calls id>.wav` (volume `recordings`, shared with web) when the call ends; files older
+than `RECORDING_DAYS` are deleted then. Who: `agent_phone.records` - our own phones always, silently; customers only with
+setting `ai_call_record`, and then `call_agent.RECORDED` is in the brief so the agent says so first. Played by
+`/calls/agent/tests/<id>/recording.wav`.
 
 **Listening in** (`static/agent-listen.js`): the panel signs a one-minute ticket (`agent_phone.listen`, audited), the browser
 takes it to the same `/agent-audio` WebSocket, and `caller._share` puts a copy of both sides' sound in a queue per listener

@@ -41,6 +41,7 @@ advisory lock, so exactly one container migrates) and default rows.
 | `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_TWIML_APP_SID` | for calls | API key that signs the softphone's access tokens and the TwiML App Twilio asks for call instructions. Created and printed by `python tools/twilio_voice_setup.py` |
 | `GEMINI_API_KEY` | for the AI agent | Google AI Studio key; empty = the AI agent page only lets you write scripts |
 | `GEMINI_LIVE_MODEL` | no | Default `gemini-live-1` |
+| `RECORDING_DAYS` | no | Recordings of AI phone calls (volume `recordings`, `/data/recordings` in web and caller) are deleted after this many days (default 30) |
 | `CALL_AGENT_MAX_SESSIONS` | no | Test conversations at the same time (default 3) |
 | `TWILIO_LOW_BALANCE` | no | The AI agent page warns when the Twilio balance is below this (default 10, in the account's currency) |
 | `CLAUDE_CALLS_PER_DAY` | no | Phone calls an AI may place in 24 hours, the agent and Claude together (default 20) |

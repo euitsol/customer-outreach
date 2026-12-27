@@ -237,8 +237,8 @@ interested it tells them they will get an email; it is written after the call an
 one after the other, now or at a set time. People who have not agreed yet wait on that list: *Ask on WhatsApp* opens a
 ready message, and the AI calls them only after you press *They said yes*.
 *Live > Listen* lets you hear a call while it
-happens. *Calling hours > Record* makes Twilio record the agent's calls (the agent says so first); the
-conversation's page plays them. *Change time* moves a call to the time they proposed, typed in their time or yours. Claude can read every conversation and improve the scripts with you.
+happens. Calls to your own phones are recorded; customers only with *Calling hours >
+Record calls to customers too* (the agent says so first). The conversation's page plays them; deleted after 30 days. *Change time* moves a call to the time they proposed, typed in their time or yours. Claude can read every conversation and improve the scripts with you.
 
 **Calls by Claude.** Connected to the CRM, Claude can phone somebody and talk with them using one of your scripts: your
 own phones at any time, or people who agreed to calls (person page > *Consent* > *Phone calls* > *grant*) in working

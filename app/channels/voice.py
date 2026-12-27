@@ -148,7 +148,7 @@ def balance():
     return _balance["value"]
 
 
-def place_call(number, path, max_seconds, detect_machine=False, record=False):
+def place_call(number, path, max_seconds, detect_machine=False):
     """Ring `number`; when it is answered Twilio asks `path` on our address what to do. Returns the CallSid. With
     `detect_machine` Twilio reports to `path`/machine who picked up, in the background, so a person is greeted at once."""
     ours = config.TRACK_BASE_URL + path
@@ -159,29 +159,10 @@ def place_call(number, path, max_seconds, detect_machine=False, record=False):
         # businesses answer with a longer greeting than people at home: don't mistake it for a machine
         data |= {"MachineDetection": "Enable", "AsyncAmd": "true", "AsyncAmdStatusCallback": ours + "/machine",
                  "MachineDetectionSpeechThreshold": "3500"}
-    if record:
-        data |= {"Record": "true", "RecordingChannels": "dual"}       # both sides, each on its own channel
     body = _calls_api("", data)
     if not body.get("sid"):
         raise VoiceError("Twilio gave an unexpected answer.")
     return body["sid"]
-
-
-def recording(call_sid):
-    """The sound of a recorded call as MP3 bytes, or None when Twilio has none (yet). Raises VoiceError."""
-    found = _request("GET", f"/Calls/{call_sid}/Recordings.json").get("recordings") or []
-    done = [r for r in found if r.get("status") == "completed" and r.get("sid")]
-    if not done:
-        return None
-    url = f"{API}/Accounts/{config.TWILIO_ACCOUNT_SID}/Recordings/{done[0]['sid']}.mp3"
-    try:
-        with httpx.Client(timeout=60) as client:
-            resp = client.get(url, auth=(config.TWILIO_ACCOUNT_SID, config.TWILIO_AUTH_TOKEN))
-    except httpx.HTTPError as e:
-        raise VoiceError(f"Could not reach Twilio: {e}") from None
-    if resp.status_code >= 400:
-        raise VoiceError(f"Twilio: HTTP {resp.status_code}")
-    return resp.content
 
 
 def change_call(call_sid, twiml):

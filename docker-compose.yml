@@ -23,6 +23,8 @@ services:
       PYTHONUNBUFFERED: "1"
     ports:
       - "127.0.0.1:8091:8000"
+    volumes:
+      - recordings:/data/recordings     # AI phone calls, written by the caller
     depends_on:
       db:
         condition: service_healthy
@@ -80,6 +82,8 @@ services:
     environment:
       PYTHONUNBUFFERED: "1"
       CALL_AGENT_PORT: "8093"
+    volumes:
+      - recordings:/data/recordings
     ports:
       - "127.0.0.1:8093:8093"
     depends_on:
@@ -109,3 +113,4 @@ services:
 
 volumes:
   pgdata:
+  recordings:

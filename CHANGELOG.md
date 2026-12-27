@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **Record AI calls** (optional, *Calls > AI agent > Calling hours*): Twilio records, the agent says so first, the
-  conversation page plays it.
+- **Recordings of AI phone calls**, on our own server (volume `recordings`), played on the conversation page and deleted
+  after 30 days: own phones always, customers only when switched on, and then the agent says so in its first sentence.
 - **Listen to AI calls live**: *Calls > AI agent > Live > Listen* plays both sides while they talk. Nothing is recorded; who
   listened is in the audit log.
 - **You approve every email after an AI call.** The email is now written after the call, from the whole conversation, and waits
