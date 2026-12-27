@@ -11,6 +11,27 @@
   const hint = document.querySelector('[data-el="always-hint"]');
   let wanted = false, audio = null, now = null, paint = () => {};
 
+  /* Twilio sends no sound before they pick up: while it rings, play the ringing tone of a UK or Irish phone here. */
+  let ringer = null;
+  function ring(on, id) {
+    if (!on && ringer && id !== undefined && ringer.id !== id) return;      // another call is ringing
+    if (on && !ringer && audio) {
+      const gain = audio.createGain(), a = audio.createOscillator(), b = audio.createOscillator();
+      a.frequency.value = 400; b.frequency.value = 450;
+      gain.gain.value = 0;
+      a.connect(gain); b.connect(gain); gain.connect(audio.destination);
+      const t = audio.currentTime + 0.05;
+      for (let i = 0; i < 40; i++) {                                   // 2 minutes: brr-brr, two seconds quiet
+        const s = t + i * 3;
+        [[s, s + 0.4], [s + 0.6, s + 1]].forEach(([on, off]) => {
+          gain.gain.setValueAtTime(0.08, on); gain.gain.setValueAtTime(0, off);
+        });
+      }
+      a.start(t); b.start(t); a.stop(t + 120); b.stop(t + 120);
+      ringer = { id: id, stop() { try { a.stop(); b.stop(); } catch (e) { /* over */ } gain.disconnect(); } };
+    } else if (!on && ringer) { ringer.stop(); ringer = null; }
+  }
+
   function remembered() { try { return localStorage.getItem(KEY) === "1"; } catch (e) { return false; } }
   function remember(on) { try { if (on) localStorage.setItem(KEY, "1"); else localStorage.removeItem(KEY); } catch (e) { /* private window */ } }
 
@@ -93,6 +114,7 @@
       this.heard = null;
       if (!wanted && box && box.checked) { box.checked = false; remember(false); if (hint) hint.hidden = true; }
       if (!wanted) {
+        ring(false);
         const c = now;
         if (c) { end(c); [0, 1].forEach(side => silence(c, side)); }
         paint(call.id, "");
@@ -104,6 +126,7 @@
       this.follow(call);
     },
     follow(call) {
+      ring(wanted && call.state === "ringing" && !!call.listen_url, call.id);
       if (wanted && !now && call.state === "talking" && call.listen_url && this.heard !== call.id) {
         this.heard = call.id;                                               // once per call: after "over" the page may still say "talking"
         connect(call);
@@ -120,6 +143,7 @@
       window.AgentListen.heard = null;
       if (wanted) wake();
       else {
+        ring(false);
         if (hint) hint.hidden = true;
         const c = now;
         if (c) { end(c); [0, 1].forEach(side => silence(c, side)); }
