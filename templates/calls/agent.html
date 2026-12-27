@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, pager %}
+{% block title %}AI agent{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>AI agent</h1><div class="sub">Talk to the AI caller in your browser before it ever phones anyone. You play the customer.</div></div>
+  <div class="page-actions"><a class="btn" href="{{ url_for('calls.index') }}">{{ icon('phone') }} Calls</a>
+    <a class="btn btn-primary" href="{{ url_for('call_agent.script') }}">{{ icon('plus') }} New script</a></div>
+</div>
+
+{% if not ready %}<div class="banner">The AI agent is not set up yet: add <code>GEMINI_API_KEY</code> to <code>.env</code> (free from Google AI Studio) and restart. You can already write scripts.</div>{% endif %}
+
+<div class="grid g-side calls-grid" style="align-items:start">
+  <div class="stack">
+    <div class="card">
+      <div class="card-pad" style="padding-bottom:0"><div class="section-title"><h2>Scripts</h2></div></div>
+      {% if scripts %}
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>Topic</th><th>Goal</th><th>Longest call</th><th></th></tr></thead><tbody>
+        {% for s in scripts %}<tr>
+          <td><a class="primary" href="{{ url_for('call_agent.script', script_id=s.id) }}">{{ s.name }}</a><div class="sub">for {{ s.caller_company }}</div></td>
+          <td class="small">{{ s.goal|truncate(120) }}</td><td class="nowrap small">{{ s.max_minutes }} min</td>
+          <td><a class="btn btn-sm" href="{{ url_for('call_agent.script', script_id=s.id) }}">Edit</a></td></tr>{% endfor %}
+      </tbody></table></div>
+      {% else %}<div class="empty"><h3>No scripts yet</h3><p>A script tells the agent what to talk about. <a href="{{ url_for('call_agent.script') }}">Start from the example</a>.</p></div>{% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-pad" style="padding-bottom:0"><div class="section-title"><h2>Past tests</h2></div></div>
+      {% if page.items %}
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>Script</th><th>Result</th><th>Reply wait</th><th>When</th></tr></thead><tbody>
+        {% for c in page.items %}<tr>
+          <td><a class="primary" href="{{ url_for('call_agent.test', call_id=c.id) }}">{{ c.script.name if c.script else 'Deleted script' }}</a><div class="sub">{{ c.company.name if c.company else 'No website' }}</div></td>
+          <td class="small">{% if c.status in ('waiting', 'live') %}<span class="pill nodot info">In progress</span>{% else %}<span class="pill nodot {{ 'bad' if c.status == 'failed' else 'good' }}">{{ outcomes.get(c.outcome, 'Failed' if c.status == 'failed' else 'Finished') }}</span>{% endif %}
+            {% if c.summary or c.error %}<div class="sub">{{ (c.summary or c.error)|truncate(110) }}</div>{% endif %}</td>
+          <td class="nowrap small">{% if c.reply_ms is not none %}{{ '%.1f'|format(c.reply_ms / 1000) }} s{% else %}-{% endif %}</td>
+          <td class="nowrap small">{{ c.created_at|dt }}{% if c.user %}<div class="muted">by {{ c.user.label }}</div>{% endif %}</td></tr>{% endfor %}
+      </tbody></table></div>
+      {{ pager(page, request.args, url_for('call_agent.index')) }}
+      {% else %}<div class="empty"><p>Your test conversations appear here with everything that was said.</p></div>{% endif %}
+    </div>
+  </div>
+
+  <div class="card card-pad dialler" id="agent" data-start-url="{{ url_for('call_agent.start') }}" data-companies-url="{{ url_for('call_agent.companies') }}"
+       data-ws-url="{{ ws_url }}" data-ws-port="{{ ws_port }}" data-mic-url="{{ url_for('static', filename='agent-mic.js') }}?v=1">
+    <div class="section-title"><h2>{{ icon('chat') }} Test the agent</h2></div>
+    <div class="stack" data-el="setup">
+      <label class="field"><span class="lbl">Script</span><select data-el="script" {{ 'disabled' if not scripts }}>
+        {% for s in scripts %}<option value="{{ s.id }}" {{ 'selected' if s.id == script_id }}>{{ s.name }}</option>{% else %}<option>Write a script first</option>{% endfor %}</select></label>
+      <div class="field"><label class="lbl" for="agent-company">Company you will play (optional)</label>
+        <input type="text" id="agent-company" data-el="company" placeholder="Type a company or website" autocomplete="off">
+        <ul class="dial-people list-plain" data-el="companies" hidden></ul>
+        <div class="small muted" data-el="chosen" style="margin-top:4px">With a company, the agent knows its website check results.</div></div>
+    </div>
+    <div class="dial-status mt2" data-el="status" role="status" aria-live="polite">{{ 'Ready' if ready and scripts else 'Not ready yet' }}</div>
+    <div class="row dial-actions">
+      <button type="button" class="btn btn-call grow" data-el="start" {{ 'disabled' if not (ready and scripts) }}>{{ icon('phone') }} Start talking</button>
+      <button type="button" class="btn" data-el="mute" hidden>Mute</button>
+      <button type="button" class="btn btn-solid-danger grow" data-el="hangup" hidden>Hang up</button>
+    </div>
+    <div class="agent-talk" data-el="talk" hidden></div>
+    <p class="small mt1" data-el="result" hidden><a href="#">See the whole conversation</a></p>
+    <p class="small muted mt2">Nobody is phoned and nothing is sent or changed: when the agent would send a report or book a callback, it is only written down here. Use a headset. The sound goes to Google ({{ model }}); only the text is kept. On Google's free tier they may read and reuse it, so do not mention private details.</p>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}{% if ready and scripts %}<script src="{{ url_for('static', filename='agent.js') }}?v=1"></script>{% endif %}{% endblock %}

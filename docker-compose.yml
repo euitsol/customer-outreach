@@ -70,6 +70,22 @@ services:
       db:
         condition: service_healthy
 
+  # AI calling agent (Calls > AI agent): carries the sound between the browser and Google Gemini Live.
+  # Publish it through your proxy at /agent-audio (WebSocket).
+  caller:
+    build: .
+    restart: unless-stopped
+    command: python -m app.caller
+    env_file: .env
+    environment:
+      PYTHONUNBUFFERED: "1"
+      CALL_AGENT_PORT: "8093"
+    ports:
+      - "127.0.0.1:8093:8093"
+    depends_on:
+      db:
+        condition: service_healthy
+
   # Website checks (Websites page): its own image because it carries a headless browser. It opens
   # strangers' websites, so it is given only the settings it needs, not the whole .env.
   site_checker:

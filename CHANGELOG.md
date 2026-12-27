@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **AI agent (test in the browser)**: *Calls > AI agent* has call scripts (goal, opening, talking points, objections,
+  things never to say) and a test where you talk to the AI through your microphone. It knows the confirmed problems from
+  the company's website check, always says it is an AI, and only writes down what it would do. Transcript, result and
+  reply time are kept; nobody is phoned. New `caller` container (port 8093, WebSocket `/agent-audio`), `GEMINI_API_KEY`,
+  migration 0010.
+- Calls page: Mute and Hang up are now hidden until there is a call.
 - **Emails planned by Claude (MCP)**: `schedule_email` sends a one-to-one email, text or designed HTML, at a set time
   and can hold it back when the person writes first (follow-ups); `list_`, `update_` and `cancel_scheduled_email`
   manage them, and the Outbox shows them with a Cancel button. Campaigns: `update_campaign` (start time, limit,

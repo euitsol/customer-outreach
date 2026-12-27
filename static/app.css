@@ -447,6 +447,7 @@ details.fold[open] > summary { margin-bottom: 8px; }
 
 /* ---- calls: the softphone ---- */
 .dialler { position: sticky; top: 16px; }
+.dialler [hidden] { display: none; }              /* .btn sets display, which beats the hidden attribute */
 .dial-number { width: 100%; font-size: 20px; letter-spacing: .02em; text-align: center; padding: 10px; }
 .dial-who { min-height: 18px; margin-bottom: 6px; text-align: center; }
 .dial-people { border: 1px solid var(--border); border-radius: 8px; margin-top: 6px; max-height: 240px; overflow-y: auto; }
@@ -498,3 +499,14 @@ details.fold[open] > summary { margin-bottom: 8px; }
 .shot img { width: 100%; }
 .report-page { max-width: 820px; margin: 0 auto; padding: 24px 16px 48px; }
 .report-page li { margin-bottom: 8px; }
+
+/* AI agent: the live conversation and its transcript */
+.agent-talk { display: grid; gap: 8px; margin-top: 12px; max-height: 340px; overflow-y: auto; font-size: 13.5px; }
+.agent-talk[hidden] { display: none; }
+.agent-talk.full { max-height: none; }
+.said { padding: 7px 11px; border-radius: 10px; background: var(--card-2); border: 1px solid var(--border); overflow-wrap: anywhere; }
+.said b { display: block; font-size: 11.5px; color: var(--muted); }
+.said.person { background: var(--primary-soft); margin-left: 24px; }
+.said.agent { margin-right: 24px; }
+.said.action { background: var(--good-soft); color: var(--good); border-color: transparent; }
+.agent-brief { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; margin-top: 8px; }

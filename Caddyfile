@@ -3,6 +3,10 @@ marketing.europeanit.academy {
     handle /mcp* {
         reverse_proxy mcp:8092
     }
+    # AI calling agent: sound between the browser and the caller service (one-time ticket per conversation)
+    handle /agent-audio {
+        reverse_proxy caller:8093
+    }
     handle {
         reverse_proxy web:8000
     }

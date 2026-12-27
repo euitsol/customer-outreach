@@ -1,7 +1,7 @@
 # Guide for AI assistants working on this repo
 
-Outreach CRM: Flask + SQLAlchemy 2 + Postgres 16 (SQLite in tests), server-rendered Jinja, six
-containers (web, worker, reply_checker, mcp, site_checker, db). People-centric CRM + cold-email sequences + shared
+Outreach CRM: Flask + SQLAlchemy 2 + Postgres 16 (SQLite in tests), server-rendered Jinja, seven
+containers (web, worker, reply_checker, mcp, site_checker, caller, db). People-centric CRM + cold-email sequences + shared
 email/WhatsApp inbox + REST API + MCP server for Claude.
 
 Read first, in this order: `docs/ARCHITECTURE.md` (code map, flows), `docs/DATABASE.md` (schema,
@@ -37,6 +37,7 @@ outside tests (any SQLite URL works for experiments).
 | Sending one campaign email | `app/sender.py`, `app/mailer.py`, loop in `app/worker.py` |
 | IMAP replies / bounces | `app/reply_checker.py` |
 | Voice calls (softphone): token + TwiML / approve, log, progress / page / browser | `app/channels/voice.py` / `app/crm/calls.py` / `app/views/calls.py` / `static/calls.js` |
+| AI calling agent (browser tests only): scripts, brief, tools / live audio process / Gemini + conversation / page / browser | `app/crm/call_agent.py` / `app/caller.py` / `app/voice_agent/` / `app/views/call_agent.py` / `static/agent.js`, `agent-mic.js` |
 | WhatsApp API + webhook parsing | `app/channels/whatsapp.py`; processing in `app/crm/conversations.py` |
 | Pages | `app/views/<area>.py` + `templates/<area>/` |
 | REST API | `app/views/api.py`; MCP tools `app/mcp_server.py` |

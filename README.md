@@ -1,15 +1,15 @@
 # Outreach CRM
 
 A self-hosted CRM with cold-email sequences, a shared email + WhatsApp inbox, a sales pipeline and
-an MCP server so Claude can work with your data. Flask + Postgres, five containers (`web`,
-`worker`, `reply_checker`, `mcp`, `db`).
+an MCP server so Claude can work with your data. Flask + Postgres, seven containers (`web`,
+`worker`, `reply_checker`, `mcp`, `site_checker`, `caller`, `db`).
 
 ## What's in it
 
 | Area | Pages |
 |---|---|
 | **CRM** | **People** (filters, bulk tag / lifecycle / owner / enroll / merge / export; profile with identities, consent, custom fields, timeline, tasks, deals, campaigns; send email or WhatsApp), **Companies** (people, deals, account notes), **Deals** (kanban board with drag & drop, list, weighted forecast, multi-person deals with roles) |
-| **Work** | **Inbox** (every email reply and WhatsApp chat per person; reply, assign, close; WhatsApp 24-hour window and templates), **Calls** (phone any number or person from the browser through Twilio; incoming calls ring the browser and your phones; call log with results and notes), **Tasks** (due today / overdue / mine), **Dashboard** |
+| **Work** | **Inbox** (every email reply and WhatsApp chat per person; reply, assign, close; WhatsApp 24-hour window and templates), **Calls** (phone any number or person from the browser through Twilio; incoming calls ring the browser and your phones; call log with results and notes; an AI agent you can talk to in the browser to test call scripts), **Tasks** (due today / overdue / mine), **Dashboard** |
 | **Outreach** | **Campaigns** with multi-stage sequences, per-person email text, paced sending, follow-ups, open / click tracking; **Enrollments** (who is where in which sequence), **Outbox**, **Email activity**, **Reports** (sent / reply / bounce / unsubscribe counts and rates per mailbox, campaign and day), **Import** (CSV / Excel into people + companies + a campaign) |
 | **Workspace** | Users and roles, API keys, Mailboxes (several SMTP/IMAP accounts), Integrations (WhatsApp, voice calls, Claude), custom fields, pipelines, audit log, sending settings |
 

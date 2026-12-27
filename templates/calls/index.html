@@ -5,6 +5,7 @@
 <div class="page-head">
   <div><h1>Calls</h1><div class="sub">Phone anyone from your browser. Every call is logged here and on the person's timeline.</div></div>
   <div class="page-actions">
+    <a class="btn" href="{{ url_for('call_agent.index') }}">{{ icon('chat') }} AI agent</a>
     {% if current_user() %}<a class="btn {{ 'btn-primary' if mine }}" href="{{ url_for('calls.index', mine=1, q=request.args.get('q')) }}">Mine</a>
     <a class="btn {{ 'btn-primary' if not mine }}" href="{{ url_for('calls.index', q=request.args.get('q')) }}">Everyone's</a>{% endif %}
   </div>

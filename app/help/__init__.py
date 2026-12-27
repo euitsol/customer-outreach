@@ -29,6 +29,7 @@ MODULES = {
     "dashboard": ("work", "dashboard.index", ("dashboard",)),
     "inbox": ("work", "inbox.index", ("inbox",)),
     "calls": ("work", "calls.index", ("calls",)),
+    "call-agent": ("work", "call_agent.index", ("call_agent",)),
     "tasks": ("work", "tasks.index", ("tasks",)),
     "people": ("crm", "people.index", ("people",)),
     "companies": ("crm", "companies.index", ("companies",)),

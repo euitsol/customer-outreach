@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}AI agent test{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ call.script.name if call.script else 'Deleted script' }}</h1>
+    <div class="sub">Test conversation, {{ call.created_at|dt }}{% if call.user %} by {{ call.user.label }}{% endif %}</div></div>
+  <div class="page-actions"><a class="btn" href="{{ url_for('call_agent.index', script_id=call.script_id) }}">Back</a>
+    {% if call.script %}<a class="btn" href="{{ url_for('call_agent.script', script_id=call.script_id) }}">Edit script</a>{% endif %}</div>
+</div>
+{% if call.error %}<div class="banner bad">{{ call.error }}</div>{% endif %}
+<div class="grid g-side" style="align-items:start">
+  <div class="card card-pad"><div class="section-title"><h2>What was said</h2></div>
+    {% if call.transcript %}<div class="agent-talk full">{% for t in call.transcript %}<div class="said {{ 'agent' if t.who == 'agent' else 'person' }}"><b>{{ 'Agent' if t.who == 'agent' else 'You' }}</b>{{ t.text }}</div>{% endfor %}</div>
+    {% else %}<p class="muted">Nothing was said.</p>{% endif %}
+    <details class="fold mt2"><summary>What the agent was told</summary><pre class="agent-brief">{{ call.brief }}</pre></details>
+  </div>
+  <div class="card card-pad"><div class="section-title"><h2>Result</h2></div>
+    <dl class="kv">
+      <dt>Outcome</dt><dd>{{ outcomes.get(call.outcome, '-') }}</dd>
+      <dt>Company</dt><dd>{% if call.company %}<a href="{{ url_for('companies.detail', company_id=call.company_id) }}">{{ call.company.name }}</a>{% else %}None{% endif %}</dd>
+      <dt>Length</dt><dd>{% if call.seconds is not none %}{{ call.seconds // 60 }}:{{ '%02d'|format(call.seconds % 60) }}{% else %}-{% endif %}</dd>
+      <dt>Reply wait</dt><dd>{% if call.reply_ms is not none %}{{ '%.1f'|format(call.reply_ms / 1000) }} s (typical){% else %}-{% endif %}</dd>
+    </dl>
+    {% if call.summary %}<p class="small mt1">{{ call.summary }}</p>{% endif %}
+    {% if call.actions %}<h3 class="mt2">On a real call it</h3><ul class="small" style="padding-left:18px">{% for a in call.actions %}<li>{{ a.text }}</li>{% endfor %}</ul>
+    <p class="small muted">Nothing was sent or changed: this was a test.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

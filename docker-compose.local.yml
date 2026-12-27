@@ -10,3 +10,5 @@ services:
     env_file: [.env.mailtrap]
   mcp:
     env_file: [.env.mailtrap]
+  caller:
+    env_file: [.env.mailtrap]

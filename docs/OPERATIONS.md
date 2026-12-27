@@ -9,6 +9,7 @@
 | `worker` | `python -m app.worker` | Sends campaign emails: due stages, retries, pacing, daily limit, send window |
 | `reply_checker` | `python -m app.reply_checker` | Reads the IMAP inbox: replies (stop sequences, log to inbox) and bounces |
 | `mcp` | `python -m app.mcp_server` on `127.0.0.1:8092` | MCP server for Claude |
+| `caller` | `python -m app.caller` on `127.0.0.1:8093` | AI calling agent: sound between the browser and Google Gemini Live |
 
 Every Python container runs `init_db()` at start-up: schema migrations (serialised by a Postgres
 advisory lock, so exactly one container migrates) and default rows.
@@ -38,6 +39,10 @@ advisory lock, so exactly one container migrates) and default rows.
 | `TWILIO_MESSAGING_SERVICE_SID` | no | Send through a Messaging Service (`MG...`) instead of the single sender |
 | `TWILIO_VOICE_FROM` | no | Caller ID for the Calls page: a voice-capable Twilio number, `+18175550123`. Defaults to the number in `TWILIO_WHATSAPP_FROM` |
 | `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_TWIML_APP_SID` | for calls | API key that signs the softphone's access tokens and the TwiML App Twilio asks for call instructions. Created and printed by `python tools/twilio_voice_setup.py` |
+| `GEMINI_API_KEY` | for the AI agent | Google AI Studio key; empty = the AI agent page only lets you write scripts |
+| `GEMINI_LIVE_MODEL` | no | Default `gemini-live-1` |
+| `CALL_AGENT_MAX_SESSIONS` | no | Test conversations at the same time (default 3) |
+| `CALL_AGENT_WS_URL` | no | WebSocket address for browsers when it is not `wss://<panel host>/agent-audio` |
 | `MCP_HOST`, `MCP_PORT` | no | MCP bind address (`0.0.0.0:8092` inside the container) |
 | `MCP_ALLOWED_HOSTS` | no | Comma separated Host values for DNS-rebinding protection |
 
@@ -51,7 +56,7 @@ docker compose exec web python -m app.manage create-user you@example.com --name 
 ```
 
 Point your reverse proxy at `127.0.0.1:8091` (panel + `TRACK_BASE_URL` domain) and send `/mcp` to
-`127.0.0.1:8092` (example: `Caddyfile`).
+`127.0.0.1:8092` and `/agent-audio` (a WebSocket) to `127.0.0.1:8093` (example: `Caddyfile`).
 
 ## Local development / testing
 
@@ -177,12 +182,36 @@ only for a row that is waiting and whose number matches; progress and the final 
 `/webhooks/twilio/voice/status`. Both webhooks are verified with `X-Twilio-Signature`. Calls are not recorded.
 Each call is billed by Twilio as a browser leg plus a phone leg.
 
+## AI calling agent (`caller` container)
+
+People test the agent under *Calls > AI agent* by talking to it in the browser. It uses no Twilio and phones nobody.
+
+1. Get a key at [Google AI Studio](https://aistudio.google.com) and put it in `.env` as `GEMINI_API_KEY`. Recreate
+   the containers: `docker compose up -d --build`.
+2. Publish the WebSocket on the panel's own https address. Caddy: see `Caddyfile`. nginx:
+
+   ```nginx
+   location = /agent-audio {
+       proxy_pass http://127.0.0.1:8093;
+       proxy_http_version 1.1;
+       proxy_set_header Upgrade $http_upgrade;
+       proxy_set_header Connection "upgrade";
+       proxy_read_timeout 900s;
+   }
+   ```
+   On your own computer (`http://localhost:8091`) no proxy is needed: the browser uses port 8093 directly.
+3. Check: `curl 127.0.0.1:8093/healthz`, logs `docker compose logs -f caller` (one line per test).
+
+Google's free tier has low daily limits and lets Google use what is said, and its terms do not allow it for users in the
+EEA, UK or Switzerland. Turn on billing for the Google project before customers ever talk to the agent.
+"Could not reach the AI agent service" on the page means the proxy rule is missing or the container is down.
+
 ## Monitoring & troubleshooting
 
 * Dashboard *System* card: sending switch, worker heartbeat, SMTP, IMAP, WhatsApp.
 * `docker compose logs -f worker` - each send: `sent [campaign / stage] email` or `FAILED ...`.
 * `docker compose logs -f reply_checker` - replies and bounces detected.
-* `curl 127.0.0.1:8091/healthz`, `curl 127.0.0.1:8092/healthz`.
+* `curl 127.0.0.1:8091/healthz`, `curl 127.0.0.1:8092/healthz`, `curl 127.0.0.1:8093/healthz`.
 * *Workspace > Audit log* - who changed what (users, API keys, Claude, imports).
 
 | Problem | Check |

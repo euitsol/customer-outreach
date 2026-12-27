@@ -624,6 +624,61 @@ class Call(Base):
     )
 
 
+class CallScript(Base):
+    """What the AI agent is told to talk about on a call: written by the team, one per topic."""
+    __tablename__ = "call_scripts"
+    id = Column(Integer, primary_key=True)
+    name = Column(String(200), nullable=False)
+    caller_company = Column(String(200), nullable=False)              # who the agent says it is calling for
+    goal = Column(Text, nullable=False)
+    opening = Column(Text, nullable=False)
+    talking_points = Column(Text)
+    questions = Column(Text)
+    objections = Column(Text)                                         # what to answer when they push back
+    never_say = Column(Text)
+    voice = Column(String(50), nullable=False, default="Kore")
+    language = Column(String(20), nullable=False, default="en-GB")
+    max_minutes = Column(Integer, nullable=False, default=5)
+    created_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    created_at = _created()
+    updated_at = _updated()
+
+    __table_args__ = (UniqueConstraint("name", name="uq_call_scripts_name"),)
+
+
+class AgentCall(Base):
+    """One conversation with the AI agent. So far only tests: a panel user plays the customer in the
+    browser, nobody is phoned and the agent's actions are written down, not carried out."""
+    __tablename__ = "agent_calls"
+    id = Column(Integer, primary_key=True)
+    script_id = Column(Integer, ForeignKey("call_scripts.id", ondelete="SET NULL"), index=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="SET NULL"), index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    status = Column(String(15), nullable=False, default="waiting")    # waiting | live | completed | failed
+    ticket_hash = Column(String(64), nullable=False)                  # lets one browser join, once
+    brief = Column(Text, nullable=False)                              # exactly what the agent was told
+    voice = Column(String(50), nullable=False)
+    language = Column(String(20), nullable=False)
+    max_minutes = Column(Integer, nullable=False)
+    transcript = Column(JSONList, nullable=False, default=list)       # [{who: agent | person, text}]
+    actions = Column(JSONList, nullable=False, default=list)          # [{name, args, text}]
+    outcome = Column(String(30))                                      # what the agent reported, or how it stopped
+    summary = Column(Text)
+    reply_ms = Column(Integer)                                        # median wait for the agent's answer
+    error = Column(Text)
+    created_at = _created()
+    started_at = Column(DateTime)
+    ended_at = Column(DateTime)
+
+    script = relationship("CallScript")
+    company = relationship("Company")
+    user = relationship("User")
+
+    @property
+    def seconds(self):
+        return int((self.ended_at - self.started_at).total_seconds()) if self.started_at and self.ended_at else None
+
+
 # ====================================================================== outreach (campaigns)
 
 class Campaign(Base):

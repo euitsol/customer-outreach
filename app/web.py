@@ -220,6 +220,7 @@ def _voice_ready():
 def register():
     from app.views.admin import bp as admin_bp
     from app.views.api import bp as api_bp
+    from app.views.call_agent import bp as call_agent_bp
     from app.views.calls import bp as calls_bp
     from app.views.campaigns import bp as campaigns_bp
     from app.views.companies import bp as companies_bp
@@ -237,7 +238,7 @@ def register():
     from app.views.webhooks import bp as webhooks_bp
     from app.views.websites import bp as websites_bp
     from app.views.workspace import bp as workspace_bp
-    for b in (admin_bp, api_bp, calls_bp, campaigns_bp, companies_bp, dashboard_bp, deals_bp, enrollments_bp, help_bp,
+    for b in (admin_bp, api_bp, call_agent_bp, calls_bp, campaigns_bp, companies_bp, dashboard_bp, deals_bp, enrollments_bp, help_bp,
               imports_bp, inbox_bp, outbox_bp, people_bp, reports_bp, tasks_bp, tracking_bp, webhooks_bp,
               websites_bp, workspace_bp):
         app.register_blueprint(b)

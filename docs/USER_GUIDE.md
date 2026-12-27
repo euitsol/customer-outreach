@@ -222,6 +222,10 @@ when, who placed it and the note; calls to people in the CRM also appear on thei
 do-not-contact and numbers on the do-not-contact list cannot be called. Calls are not recorded. Keep the page
 open while you talk: leaving it ends the call.
 
+**AI agent.** *Calls > AI agent* is where you write call scripts for an AI caller and try them by talking to it in the
+browser. Pick a company and it knows the confirmed problems of that website. It is a test only: nobody is phoned, and
+sending the report or booking a callback is only written down. Each test keeps the text, the result and the reply time.
+
 **Incoming calls.** When someone calls your Twilio number, a card with **Answer** and **Decline** appears at the
 top right of whatever page of the panel is open, and the phones you listed ring at the same time; whoever answers
 first gets the caller. Set this up at the bottom of the Calls page under *When someone calls*: keep *Ring in the

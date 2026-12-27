@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, csrf_field %}
+{% block title %}{{ 'Edit script' if script_id else 'New script' }}{% endblock %}
+{% macro area(name, label, hint, rows, required=False) -%}
+<label class="field"><span class="lbl">{{ label }}</span><textarea name="{{ name }}" rows="{{ rows }}" {{ 'required' if required }}>{{ v[name] or '' }}</textarea><span class="small muted">{{ hint }}</span></label>
+{%- endmacro %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ 'Edit script' if script_id else 'New script' }}</h1><div class="sub">What the agent talks about. {% if not script_id %}This is an example: change it to suit you.{% endif %}</div></div>
+  <div class="page-actions"><a class="btn" href="{{ url_for('call_agent.index') }}">Back</a></div>
+</div>
+<div class="grid g-side" style="align-items:start">
+  <form method="post" class="card card-pad stack">{{ csrf_field() }}
+    <div class="grid g2">
+      <label class="field"><span class="lbl">Name</span><input type="text" name="name" value="{{ v.name or '' }}" maxlength="200" required></label>
+      <label class="field"><span class="lbl">Company you call for</span><input type="text" name="caller_company" value="{{ v.caller_company or '' }}" maxlength="200" required placeholder="The name the agent says"></label>
+    </div>
+    {{ area('goal', 'Goal', 'One sentence: what should have happened by the end of the call?', 2, True) }}
+    {{ area('opening', 'Opening line', 'Said right after "I am an AI assistant calling for ...".', 2, True) }}
+    {{ area('talking_points', 'What to talk about', 'One point per line.', 5) }}
+    {{ area('questions', 'Questions to ask', 'One per line.', 4) }}
+    {{ area('objections', 'If they object', 'What they may say, and your answer.', 5) }}
+    {{ area('never_say', 'Never say', 'Prices, promises, topics to stay away from.', 3) }}
+    <div class="grid g2">
+      <label class="field"><span class="lbl">Voice</span><select name="voice">{% for x in voices %}<option {{ 'selected' if v.voice == x }}>{{ x }}</option>{% endfor %}</select></label>
+      <label class="field"><span class="lbl">Language</span><select name="language">{% for code, label in languages %}<option value="{{ code }}" {{ 'selected' if v.language == code }}>{{ label }}</option>{% endfor %}</select></label>
+    </div>
+    <label class="field" style="max-width:220px"><span class="lbl">Longest call (minutes)</span><input type="number" name="max_minutes" min="1" max="{{ max_minutes }}" value="{{ v.max_minutes }}"></label>
+    <div class="row"><button class="btn btn-primary">Save script</button></div>
+  </form>
+  <div class="stack">
+    <div class="card card-pad small">
+      <h2>Always added for you</h2>
+      <ul style="padding-left:18px">
+        <li>It says it is an AI assistant, and for whom, in its first sentence.</li>
+        <li>If they ask not to be called, it apologises, notes it and ends the call.</li>
+        <li>It only uses what is in the script and the website check. It does not guess.</li>
+        <li>It knows the confirmed website problems of the company you choose, with proof and date.</li>
+      </ul>
+    </div>
+    {% if script_id %}<form method="post" action="{{ url_for('call_agent.delete_script', script_id=script_id) }}" onsubmit="return confirm('Delete this script?')">{{ csrf_field() }}
+      <button class="btn btn-sm">{{ icon('trash') }} Delete script</button></form>{% endif %}
+  </div>
+</div>
+{% endblock %}

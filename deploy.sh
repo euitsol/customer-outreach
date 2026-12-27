@@ -55,6 +55,10 @@ if ! curl -fsS "http://127.0.0.1:8092/healthz" >/dev/null 2>&1; then
     echo "warning: MCP server not answering on :8092 (check: $COMPOSE logs mcp)"
 fi
 
+if ! curl -fsS "http://127.0.0.1:8093/healthz" >/dev/null 2>&1; then
+    echo "warning: AI calling agent not answering on :8093 (check: $COMPOSE logs caller)"
+fi
+
 log "Pruning old images"
 docker image prune -f >/dev/null || true
 

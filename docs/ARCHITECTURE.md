@@ -21,6 +21,7 @@ app/
     media.py           message attachments: allowed types, store an upload, public address
     conversations.py   inbox threads, inbound email & WhatsApp, outbound send (email / WhatsApp)
     calls.py           softphone calls: approve + log a call, Twilio progress, call log
+    call_agent.py      AI calling agent: scripts, the brief, its tools (only written down in a test), tickets, test log
     custom_fields.py   definitions + typed coercion of values into `attributes`
     apikeys.py         create / verify / revoke hashed API keys
     actions.py         use cases shared by the REST API and the MCP server (validated, JSON out)
@@ -45,6 +46,8 @@ app/
   warmup_content.py    built-in warm-up sentences (used while the message library is empty)
   worker.py            sending loop (pick manual queue, then due enrollments) + WhatsApp, warm-up and scheduled-email threads
   reply_checker.py     IMAP loop (replies, bounces, inbox logging)
+  caller.py            container that joins a browser (WebSocket) to the AI for a test conversation
+  voice_agent/         the live part, no DB: gemini (Google Gemini Live) and conversation (line <-> model)
   mcp_server.py        MCP server (stdio / streamable HTTP + bearer auth)
   manage.py            CLI (status, reset, seed, create-user, create-api-key)
   help/                in-app documentation: <module>.{en,bn}.md pages + loader / endpoint -> page map
@@ -109,6 +112,15 @@ person by phone) → `calls.ring_targets` (browser identities + forwarding numbe
 `voice.ring_twiml` → the browser (`static/phone.js`, on every page) shows the card and reports
 `/calls/<id>/answered` → the dial result at `/webhooks/twilio/voice/status` → `calls._record_incoming`.
 
+**AI agent test** (`views/call_agent` → `crm/call_agent` → `app/caller.py`): `POST /calls/agent/start` builds the brief
+(script + fixed honesty and opt-out rules + confirmed website problems), stores it on an `agent_calls` row and returns
+a one-time ticket → the browser (`static/agent.js`) opens the WebSocket `/agent-audio` of the `caller` container and
+sends the ticket as its first message → `call_agent.join` (once, within two minutes) → `GeminiSession` +
+`Conversation` pass sound both ways (16 kHz PCM up, 24 kHz down), stop playback when the person interrupts and write
+the transcript → tool calls go to `call_agent.rehearse_action`, which only describes what would happen →
+`call_agent.finish`. A phone line can be added as another "line" for `Conversation`; it must be approved by
+`calls.start` first.
+
 **Import**: parse → map → analyse (dry run) → apply: `people.upsert` (match by any known email) →
 company by website domain / name → enroll (campaign mode) → per-stage overrides → recompute schedule.
 
@@ -150,5 +162,6 @@ TEST_DATABASE_URL=postgresql+psycopg2://u:p@host/empty .venv/bin/python -m pytes
 `tests/test_app.py` (campaign end-to-end with mocked SMTP), `test_crm.py` (CRM UI flows, WhatsApp
 webhooks, REST API, users, custom fields, CRM import), `test_mcp.py` (tools, permissions, HTTP auth),
 `test_calls.py` (softphone token, call approval, voice webhooks, call log),
+`test_call_agent.py` (AI agent: brief, ticket, conversation, audio service),
 `test_migrations.py` (old schemas upgrade; migrated == fresh), `test_manage.py` (CLI),
 `test_help.py` (every module documented in English and Bengali, Help links on every page).

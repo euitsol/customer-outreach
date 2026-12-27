@@ -57,6 +57,14 @@ TWILIO_TWIML_APP_SID = os.environ.get("TWILIO_TWIML_APP_SID", "")           # AP
 # --- Website checks. Speed scores need a free Google API key (PageSpeed Insights API).
 PAGESPEED_API_KEY = os.environ.get("PAGESPEED_API_KEY", "")
 
+# --- AI calling agent (Calls > AI agent). Google Gemini Live listens and speaks; the `caller` container connects
+# the browser to it.
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_LIVE_MODEL = os.environ.get("GEMINI_LIVE_MODEL", "") or "gemini-live-1"
+CALL_AGENT_PORT = int(os.environ.get("CALL_AGENT_PORT") or 8093)
+CALL_AGENT_WS_URL = os.environ.get("CALL_AGENT_WS_URL", "")                  # empty: worked out from the panel's address
+CALL_AGENT_MAX_SESSIONS = int(os.environ.get("CALL_AGENT_MAX_SESSIONS") or 3)   # conversations at the same time
+
 # --- MCP server (Claude). The HTTP transport requires an API key created in Settings > API keys.
 MCP_HOST = os.environ.get("MCP_HOST", "0.0.0.0")
 MCP_PORT = int(os.environ.get("MCP_PORT", 8092))
