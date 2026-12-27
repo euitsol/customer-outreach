@@ -229,7 +229,15 @@ _EMAIL = {
 }
 
 
-def build_brief(session, script, company=None, claude=False, person=None, phone=False):
+RECORDED = "This call is recorded."
+
+
+def recorded(row):
+    """Was the person told that this call is recorded (and did Twilio record it)?"""
+    return RECORDED in (row.brief or "")
+
+
+def build_brief(session, script, company=None, claude=False, person=None, phone=False, record=False):
     """The agent's instructions for one conversation: the script, the person, their website. The honesty and opt-out
     rules are always in it, whatever the script says."""
     language = dict(LANGUAGES).get(script.language, script.language)
@@ -240,6 +248,8 @@ def build_brief(session, script, company=None, claude=False, person=None, phone=
         "# Rules that always apply\n"
         f"- In your first sentence say that you are an AI assistant calling for {script.caller_company}. If anyone "
         "asks whether you are a person or a robot, say you are an AI assistant.\n"
+        + (f"- {RECORDED} Say so in your first sentence too, in your own words. If they don't want that, apologise and "
+           "end the call.\n" if record else "") +
         f"- If they ask you to stop or not to call again: {how['stop']}. Do not try to persuade them.\n"
         "- Say only what is in this brief. If you do not know something, say so and offer that a colleague calls back.\n"
         "- Never ask for passwords, card numbers or other sensitive details.\n"
@@ -271,8 +281,9 @@ def build_brief(session, script, company=None, claude=False, person=None, phone=
             "- When they want the website report, use send_report and say that you will email it to them. For a callback, "
             "say that a colleague will call.\n"
             "- The line can be bad: ask again when something makes no sense.\n"
-            "- If they ask whether the call is recorded or somebody else is listening: the sound is not recorded, what is said "
-            "is written down as text, and a colleague may be listening along. If they mind, offer to end the call.")
+            + ("- If they ask whether somebody else is listening: a colleague may be listening along." if record else
+               "- If they ask whether the call is recorded or somebody else is listening: the sound is not recorded, what is "
+               "said is written down as text, and a colleague may be listening along. If they mind, offer to end the call."))
     if script.email_after:
         sections.append(f"# Email about this conversation\n{_EMAIL[claude]}")
     sections.append(

@@ -41,6 +41,7 @@ DEFAULTS = {
     "ai_call_days": "0,1,2,3,4",      # weekdays, Monday = 0
     "ai_call_start": "09:00",
     "ai_call_end": "18:00",
+    "ai_call_record": False,          # Twilio records the AI agent's phone calls; the agent says so first
     # ---- website checks (Websites page)
     "site_auto_enabled": True,        # check websites that have not been checked yet
     "site_daily_limit": 30,           # websites checked automatically per day
@@ -71,7 +72,7 @@ INT_KEYS = {"voice_ring_seconds", "min_delay", "max_delay", "daily_limit", "poll
             "warmup_max_recipients", "ramp_start_limit",
             "ramp_increase", "ramp_target", "brake_bounce_pct", "brake_unsub_pct", "brake_min_sent", "brake_step_days",
             "site_daily_limit", "site_recheck_days"}
-BOOL_KEYS = {"voice_ring_browser", "sending_paused", "window_enabled", "weekdays_only", "track_opens",
+BOOL_KEYS = {"ai_call_record", "voice_ring_browser", "sending_paused", "window_enabled", "weekdays_only", "track_opens",
              "track_clicks", "footer_enabled", "lookup_paid", "warmup_weekdays_only",
              "site_auto_enabled", "site_fill_fields"}
 

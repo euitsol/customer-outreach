@@ -96,7 +96,7 @@ def _days_text(days):
     return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]])) if names else "never"
 
 
-def save_hours(session, days, start, end, actor=None):
+def save_hours(session, days, start, end, actor=None, record=None):
     """No commit."""
     days = sorted({int(d) for d in days if str(d) in set("0123456")})
     if not days:
@@ -108,6 +108,8 @@ def save_hours(session, days, start, end, actor=None):
     if start >= end:
         raise ValueError("The end time must be later than the start time.")
     values = {"ai_call_days": ",".join(map(str, days)), "ai_call_start": start, "ai_call_end": end}
+    if record is not None:
+        values["ai_call_record"] = bool(record)
     app_settings.save_many(session, values)
     audit.record(session, actor, "update", "settings", "ai_calls", values)
 

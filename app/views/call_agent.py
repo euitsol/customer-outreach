@@ -1,7 +1,7 @@
 """Calls > AI agent: the scripts, a test conversation in the browser, phone calls by the agent, and what was said."""
 import hashlib
 
-from flask import Blueprint, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, jsonify, redirect, render_template, request, url_for
 from sqlalchemy.orm import selectinload
 
 from app import config, settings as app_settings
@@ -28,6 +28,7 @@ def index():
                            model=config.GEMINI_LIVE_MODEL, script_id=int_arg("script_id"),
                            ws_url=config.CALL_AGENT_WS_URL, ws_port=config.CALL_AGENT_PORT,
                            voice_ready=voice.configured(), own_phones=claude_calls.own_phones(sess), hours=hours, days=claude_calls.DAYS,
+                           record_calls=app_settings.load(sess)["ai_call_record"],
                            caller_id=config.TWILIO_VOICE_FROM, planned=planned_calls.for_panel(sess), ask=planned_calls.ask, now=utcnow(),
                            our_zone=settings_now()["timezone"],
                            time_field=lambda p: planned_calls.time_field(p, settings_now()), said_yes=planned_calls.SAID_YES,
@@ -263,7 +264,8 @@ def save_hours():
     """The days and times at which an AI may call people, on their clock."""
     sess, form = db(), request.form
     try:
-        claude_calls.save_hours(sess, form.getlist("days"), form.get("start"), form.get("end"), actor())
+        claude_calls.save_hours(sess, form.getlist("days"), form.get("start"), form.get("end"), actor(),
+                                record=form.get("record") == "1")
         sess.commit()
         ok(f"Saved. The AI calls people {claude_calls.hours(sess)['text']}, on their clock.")
     except ValueError as e:
@@ -274,7 +276,24 @@ def save_hours():
 
 @bp.route("/calls/agent/tests/<int:call_id>")
 def test(call_id):
-    return render_template("calls/agent_test.html", call=get_or_404(AgentCall, call_id), outcomes=call_agent.OUTCOMES)
+    row = get_or_404(AgentCall, call_id)
+    return render_template("calls/agent_test.html", call=row, outcomes=call_agent.OUTCOMES,
+                           recorded=row.call is not None and row.call.external_id and call_agent.recorded(row))
+
+
+@bp.route("/calls/agent/tests/<int:call_id>/recording.mp3")
+def recording(call_id):
+    """The recording of a phone call, fetched from Twilio each time: nothing is kept here."""
+    row = get_or_404(AgentCall, call_id)
+    if row.call is None or not row.call.external_id or not call_agent.recorded(row):
+        abort(404)
+    try:
+        sound = voice.recording(row.call.external_id)
+    except voice.VoiceError as e:
+        return Response(str(e), 502, mimetype="text/plain")
+    if sound is None:
+        return Response("Twilio has no recording of this call (yet).", 404, mimetype="text/plain")
+    return Response(sound, mimetype="audio/mpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
 @bp.route("/calls/agent/scripts/new", methods=["GET", "POST"])

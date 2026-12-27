@@ -9,7 +9,7 @@ from array import array
 import pytest
 from starlette.testclient import TestClient
 
-from app import caller, config
+from app import caller, config, settings as app_settings
 from app.channels import voice
 from app.crm import agent_phone, call_agent, people as people_svc
 from app.crm.calls import CallBlocked
@@ -246,6 +246,36 @@ def test_listening_to_a_call(db, script, twilio, monkeypatch):  # noqa: F811
     assert caller._listeners == {}
     db.expire_all()
     assert c.post(url, headers=head).status_code == 409                               # over
+
+
+def test_recording_a_call_when_switched_on(db, script, twilio, monkeypatch):  # noqa: F811
+    row = agent_phone.start(db, script, own_phone=OWN)
+    db.commit()
+    assert "Record" not in twilio.placed[-1] and not call_agent.recorded(row) and "sound is not recorded" in row.brief
+    row.turn, row.status = "over", "completed"
+    app_settings.save_many(db, {"ai_call_record": True})
+    db.commit()
+    try:
+        again = agent_phone.start(db, script, own_phone=OWN)
+        db.commit()
+        assert twilio.placed[-1]["Record"] == "true" and call_agent.recorded(again) and "first sentence too" in again.brief
+        app.config["TESTING"] = True
+        c = app.test_client()
+        c.post("/login", data={"username": "admin", "password": "secret"})
+        assert c.get(f"/calls/agent/tests/{row.id}/recording.mp3").status_code == 404           # not recorded
+        asked = []
+        monkeypatch.setattr(voice, "recording", lambda sid: asked.append(sid) or b"ID3mp3")
+        got = c.get(f"/calls/agent/tests/{again.id}/recording.mp3")
+        assert got.status_code == 200 and got.mimetype == "audio/mpeg" and got.data == b"ID3mp3"
+        assert asked == [again.call.external_id]
+        again.turn = "over"
+        db.commit()
+        assert "recording.mp3" in c.get(f"/calls/agent/tests/{again.id}").get_data(as_text=True)
+        monkeypatch.setattr(voice, "recording", lambda sid: None)
+        assert c.get(f"/calls/agent/tests/{again.id}/recording.mp3").status_code == 404
+    finally:
+        app_settings.save_many(db, {"ai_call_record": False})
+        db.commit()
 
 
 def test_a_listening_ticket_expires(monkeypatch):
