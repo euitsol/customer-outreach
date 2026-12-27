@@ -1,11 +1,28 @@
 /* AI agent: hear a phone call while it goes on. The caller service sends a copy of both sides' sound; nothing is
    recorded and your microphone stays off. AgentListen.toggle(call) is behind the Listen button of the live view, and
-   AgentListen.follow(call) is told about every running call: once you listen, the next call is heard too. */
+   AgentListen.follow(call) is told about every running call: once you listen, the next call is heard too.
+   "Always listen" (a box on the AI agent page, remembered in this browser) listens from the moment the page opens; a
+   browser plays sound only after you clicked or typed on the page once, so it asks for that click. */
 (function () {
   "use strict";
   const RATES = [8000, 24000];              // the first byte of a piece: 0 the person, 1 the agent
   const DELAY = 0.15, BEHIND = 1;           // seconds: held back against gaps; further behind than this, catch up
+  const KEY = "agent-listen-always", box = document.querySelector('[data-el="always"]');
+  const hint = document.querySelector('[data-el="always-hint"]');
   let wanted = false, audio = null, now = null, paint = () => {};
+
+  function remembered() { try { return localStorage.getItem(KEY) === "1"; } catch (e) { return false; } }
+  function remember(on) { try { if (on) localStorage.setItem(KEY, "1"); else localStorage.removeItem(KEY); } catch (e) { /* private window */ } }
+
+  /* Sound needs a click on the page first: until then, say so. */
+  function wake() {
+    audio = audio || new AudioContext();
+    const ready = () => { if (hint) hint.hidden = audio.state === "running" || !wanted; };
+    audio.resume().then(ready, ready);
+    audio.onstatechange = ready;
+    ready();
+  }
+  ["pointerdown", "keydown"].forEach(e => document.addEventListener(e, () => { if (wanted && audio && audio.state !== "running") audio.resume(); }));
 
   function address(t) {
     if (t.ws_url) return t.ws_url;
@@ -74,6 +91,7 @@
     toggle(call) {
       wanted = !wanted;
       this.heard = null;
+      if (!wanted && box && box.checked) { box.checked = false; remember(false); if (hint) hint.hidden = true; }
       if (!wanted) {
         const c = now;
         if (c) { end(c); [0, 1].forEach(side => silence(c, side)); }
@@ -92,4 +110,21 @@
       }
     },
   };
+
+  if (box) {
+    box.checked = remembered();
+    if (box.checked) { wanted = true; wake(); }
+    box.addEventListener("change", () => {
+      remember(box.checked);
+      wanted = box.checked;
+      window.AgentListen.heard = null;
+      if (wanted) wake();
+      else {
+        if (hint) hint.hidden = true;
+        const c = now;
+        if (c) { end(c); [0, 1].forEach(side => silence(c, side)); }
+      }
+      if (now || !wanted) paint(now ? now.id : 0, "");
+    });
+  }
 })();

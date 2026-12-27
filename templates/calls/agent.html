@@ -23,6 +23,8 @@
   <div class="stack">
     <div class="card card-pad" id="live" data-url="{{ url_for('call_agent.live') }}">
       <div class="section-title"><h2>Live</h2><span class="small muted" data-el="note">No call right now. A call shows here by itself, with every word.</span></div>
+      <div class="row small"><label class="check"><input type="checkbox" data-el="always"><span>Always listen: play every call's sound while this page is open</span></label>
+        <span class="muted" data-el="always-hint" hidden>Click anywhere on the page to turn the sound on.</span></div>
       <div data-el="calls" aria-live="polite"></div>
     </div>
     <div class="card">
@@ -137,7 +139,7 @@
   </div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='agent-listen.js') }}?v=1"></script>
+{% block scripts %}<script src="{{ url_for('static', filename='agent-listen.js') }}?v=2"></script>
 <script src="{{ url_for('static', filename='agent-live.js') }}?v=4"></script>
 {% if voice_ready %}<script>
 (async function () {

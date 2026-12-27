@@ -60,6 +60,7 @@ Under **Live** at the top of the page you see every AI call while it happens: wh
 
 * **Listen** lets you hear both sides while they talk. They can't hear you. Press it while the phone rings and the sound starts when they pick up; the next calls are heard too, until you press **Stop listening** or leave the page. Listening records nothing; recordings are below.
 * If somebody asks, the agent says that the sound is not recorded, that the words are written down and that a colleague may be listening. In some countries and US states you must tell people beforehand that somebody listens: check this for the places you call, and add a sentence to the script's opening if you need it.
+* **Always listen** (the box under **Live**) plays every call by itself while the page is open, without pressing Listen. Your browser remembers it. Browsers only play sound after you click on the page once, so click anywhere when it asks.
 * Calls on which Claude itself talks can't be listened to.
 * **Recordings** are kept on our own server (no charge) and play on the conversation's page right after the call. They are deleted after 30 days.
   * Calls to **your own phones** are always recorded, and the agent says nothing about it.

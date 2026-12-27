@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Always listen** on the AI agent page: every call is played live by itself while the page is open.
 - **Recordings of AI phone calls**, on our own server (volume `recordings`), played on the conversation page and deleted
   after 30 days: own phones always, customers only when switched on, and then the agent says so in its first sentence.
 - **Listen to AI calls live**: *Calls > AI agent > Live > Listen* plays both sides while they talk. Nothing is recorded; who
