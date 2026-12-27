@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Planned AI calls: ask people first.** People who have not agreed to an AI call can go on the list as *Waiting for their
+  yes*. *Ask on WhatsApp* opens a ready message; *They said yes* records the permission and lets the call go ahead; *Remove*
+  takes them off. Nobody is rung before their yes. Also through `plan_ai_calls`. No migration.
 - **Live view of AI calls**: *Calls > AI agent > Live* shows who is being called and every word while the call runs, with a
   Hang up button; the lists on the page renew themselves.
 - The AI agent page shows the **Twilio balance** and warns when it is low (`TWILIO_LOW_BALANCE`, default 10); Google's balance

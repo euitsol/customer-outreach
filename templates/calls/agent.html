@@ -47,7 +47,7 @@
             <div class="row" data-el="plan-people" style="margin-bottom:6px"></div>
             <input type="text" id="plan-person" data-el="plan-person" placeholder="Type a name and pick; repeat for more people" autocomplete="off">
             <ul class="dial-people list-plain" data-el="plan-found" hidden></ul></div>
-          <div class="row"><button class="btn btn-primary">Plan calls</button><span class="small muted">Called one after the other, from {{ caller_id }}.</span></div>
+          <div class="row"><button class="btn btn-primary">Plan calls</button><span class="small muted">Called one after the other, from {{ caller_id }}. People who have not agreed yet go on the list too, and are called once they said yes.</span></div>
         </form>
         {% else %}<p class="small muted">Write a script and set up phone calls first.</p>{% endif %}</div>
       <div id="planned-list">{% if planned %}
@@ -55,9 +55,13 @@
         {% for p in planned %}<tr>
           <td>{% if p.person %}<a class="primary" href="{{ url_for('people.detail', person_id=p.person_id) }}">{{ p.person.display_name }}</a>{% else %}<span class="primary">Your phone {{ p.own_phone }}</span>{% endif %}<div class="sub">{{ p.script.name }}</div></td>
           <td class="nowrap small">{{ p.call_at|dt }}{% set t = there(p) %}{% if t and t.time %}<div class="sub">{{ t.time }} there{% if t.place %}, {{ t.place }}{% endif %}</div>{% endif %}</td>
-          <td class="small"><span class="pill nodot {{ {'planned': 'info', 'calling': 'info', 'called': 'good', 'failed': 'bad', 'skipped': 'warn'}.get(p.status, '') }}">{{ {'planned': 'Planned', 'calling': 'Calling', 'called': 'Called', 'failed': 'Failed', 'skipped': 'Not called', 'cancelled': 'Cancelled'}[p.status] }}</span>
-            {% if p.agent_call and p.agent_call.outcome %}{{ outcomes.get(p.agent_call.outcome) }}{% endif %}{% if p.note %}<div class="sub">{{ p.note }}</div>{% endif %}</td>
-          <td class="right nowrap">{% if p.status == 'planned' %}<form method="post" action="{{ url_for('call_agent.cancel_plan', row_id=p.id) }}">{{ csrf_field() }}<button class="btn btn-sm">Cancel</button></form>
+          <td class="small"><span class="pill nodot {{ {'waiting': 'warn', 'planned': 'info', 'calling': 'info', 'called': 'good', 'failed': 'bad', 'skipped': 'warn'}.get(p.status, '') }}">{{ {'waiting': 'Waiting for their yes', 'planned': 'Planned', 'calling': 'Calling', 'called': 'Called', 'failed': 'Failed', 'skipped': 'Not called', 'cancelled': 'Cancelled'}[p.status] }}</span>
+            {% if p.agent_call and p.agent_call.outcome %}{{ outcomes.get(p.agent_call.outcome) }}{% endif %}{% if p.note %}<div class="sub">{{ p.note }}</div>{% endif %}
+            {% if p.status == 'waiting' %}{% set q = ask(p) %}<div class="sub">{% if q.whatsapp %}<a href="{{ q.whatsapp }}" target="_blank" rel="noopener">Ask on WhatsApp</a>{% else %}Not on WhatsApp: <a href="{{ url_for('people.detail', person_id=p.person_id) }}">ask by email or phone</a>{% endif %}</div>
+            <form method="post" action="{{ url_for('call_agent.agreed', row_id=p.id) }}" class="row mt1">{{ csrf_field() }}
+              <select name="how" aria-label="How {{ p.person.display_name }} agreed" style="width:auto">{% for k, label in said_yes.items() %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select>
+              <button class="btn btn-sm btn-primary" data-confirm="Did {{ p.person.display_name }} say yes to a call by your AI assistant? This is saved as their permission, with your name.">They said yes</button></form>{% endif %}</td>
+          <td class="right nowrap">{% if p.status in ('waiting', 'planned') %}<form method="post" action="{{ url_for('call_agent.cancel_plan', row_id=p.id) }}">{{ csrf_field() }}<button class="btn btn-sm">Remove</button></form>
             {% elif p.agent_call_id %}<a class="btn btn-sm" href="{{ url_for('call_agent.test', call_id=p.agent_call_id) }}">Open</a>{% endif %}</td></tr>{% endfor %}
       </tbody></table></div>{% endif %}</div>
     </div>
@@ -128,4 +132,4 @@
     if (got.low) { out.textContent += " (low: calls stop when it is used up)"; out.style.color = "var(--bad)"; }
   } catch (e) { out.textContent = "not available"; out.title = e.message || ""; }
 })();
-</script>{% endif %}{% if ready and scripts %}<script src="{{ url_for('static', filename='agent.js') }}?v=6"></script>{% endif %}{% endblock %}
+</script>{% endif %}{% if ready and scripts %}<script src="{{ url_for('static', filename='agent.js') }}?v=7"></script>{% endif %}{% endblock %}

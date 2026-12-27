@@ -698,7 +698,7 @@ class PlannedCall(Base):
     own_phone = Column(String(50))                                    # instead of a person: a rehearsal
     company_id = Column(Integer, ForeignKey("companies.id", ondelete="SET NULL"))   # own phone: the customer we play
     call_at = Column(DateTime, nullable=False)
-    status = Column(String(15), nullable=False, default="planned")    # planned|calling|called|skipped|failed|cancelled
+    status = Column(String(15), nullable=False, default="planned")    # waiting (for their yes)|planned|calling|called|skipped|failed|cancelled
     note = Column(Text)                                               # what it waits for, or why it was not made
     agent_call_id = Column(Integer, ForeignKey("agent_calls.id", ondelete="SET NULL"))
     created_by = Column(String(200))

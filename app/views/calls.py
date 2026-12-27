@@ -49,7 +49,7 @@ def people():
             .order_by(Person.last_activity_at.desc().nullslast(), Person.id.desc()).limit(8).all())
     return jsonify(people=[{"id": p.id, "name": p.display_name, "phone": p.phone,
                             "company": p.company.name if p.company else None,
-                            "blocked": bool(p.do_not_contact),
+                            "blocked": bool(p.do_not_contact) or any(c.channel == "phone" and c.status == "revoked" for c in p.consents),
                             "where": claude_calls.where(p),
                             "ai_ok": any(c.channel == "phone" and c.status == "granted" for c in p.consents)}
                            for p in rows])

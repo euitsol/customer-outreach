@@ -3,26 +3,36 @@
 The worker works through what is due, one call after the other. A website that was not checked yet is checked first,
 so the agent knows the report. Everything that decides whether somebody may be called is asked again at the moment
 of the call (`claude_calls.approve`).
+
+Somebody who has not agreed to AI calls can be on the list too, as `waiting`: we ask them ourselves, and nobody is rung
+before their yes is recorded (`agreed`, or on their page). Their call then becomes `planned`.
 """
 import traceback
 from datetime import timedelta
+from urllib.parse import quote
 
+import phonenumbers
+
+from app import config
 from app import settings as app_settings
 from app.clock import utcnow
 from app.crm import agent_phone, audit, call_agent, calls, claude_calls, normalize
-from app.models import PlannedCall
+from app.crm import people as people_svc
+from app.models import Consent, Person, PlannedCall
 
-STATUSES = ("planned", "calling", "called", "skipped", "failed", "cancelled")
+STATUSES = ("waiting", "planned", "calling", "called", "skipped", "failed", "cancelled")
+OPEN = ("waiting", "planned", "calling")
 MAX_PEOPLE = 50
 MAX_AHEAD = timedelta(days=90)
 WEBSITE_WAIT = timedelta(minutes=4)      # then the call is made without the report
 GIVE_UP = timedelta(days=3)              # still not possible (weekend, limit): don't surprise them much later
 STUCK_AFTER = timedelta(minutes=5)
+SAID_YES = {"whatsapp": "on WhatsApp", "email": "by email", "phone": "on the phone", "in_person": "in person"}
 
 
 def create(session, script, people=(), own_phone=None, company=None, call_at=None, actor=None, now=None):
     """Plan one call per person, or one to our own phone. All or nothing: every problem is named at once. Without
-    `call_at` they are made as soon as possible. No commit."""
+    `call_at` they are made as soon as possible. People who have not agreed yet wait for their yes. No commit."""
     now = now or utcnow()
     people = list(dict.fromkeys(people))
     if not call_agent.configured():
@@ -48,7 +58,8 @@ def create(session, script, people=(), own_phone=None, company=None, call_at=Non
     if problems:
         raise ValueError("Nothing was planned. " + " ".join(problems))
     rows = [PlannedCall(script_id=script.id, person_id=person.id if person is not None else None, own_phone=own_phone or None,
-                        company_id=company.id if own_phone and company is not None else None, call_at=when, status="planned",
+                        company_id=company.id if own_phone and company is not None else None, call_at=when,
+                        status="planned" if person is None or _has_agreed(session, person) else "waiting",
                         created_by=(actor.description if actor else "system")[:200]) for person in people or [None]]
     session.add_all(rows)
     session.flush()
@@ -65,12 +76,65 @@ def _check(session, person, when):
         raise ValueError("no phone number.")
     if person.do_not_contact:
         raise ValueError("marked do-not-contact.")
-    claude_calls.check_agreed(session, person)
+    if not _has_agreed(session, person):
+        out = sorted(c.channel for c in person.consents if c.status == "revoked")
+        if out:
+            raise ValueError(f"opted out ({', '.join(out)}), so don't ask them for a call.")
     if when is not None:
         claude_calls.check_hours(normalize.phone(number), when)
     if session.query(PlannedCall.id).filter(PlannedCall.person_id == person.id,
-                                            PlannedCall.status.in_(("planned", "calling"))).first():
+                                            PlannedCall.status.in_(OPEN)).first():
         raise ValueError("already has a planned call.")
+
+
+def _has_agreed(session, person):
+    return people_svc.consent_status(session, person, "phone") == "granted"
+
+
+def agreed(session, row, how, actor=None, now=None):
+    """The person said yes to us: record it as their permission and let the call go ahead. No commit."""
+    if how not in SAID_YES:
+        raise ValueError("Say how they agreed.")
+    if row.status != "waiting":
+        raise ValueError(f"This call is not waiting for a yes: it is {row.status}.")
+    people_svc.set_consent(session, row.person, "phone", "granted", f"Said yes to an AI call {SAID_YES[how]}", actor)
+    session.flush()
+    _release(session, now or utcnow())
+    session.expire(row)
+    return row
+
+
+def _release(session, now):
+    """Move waiting calls on once the person decided, wherever that was recorded."""
+    waiting = (session.query(PlannedCall, Consent.status, Person.do_not_contact).join(Person, Person.id == PlannedCall.person_id)
+               .outerjoin(Consent, (Consent.person_id == Person.id) & (Consent.channel == "phone"))
+               .filter(PlannedCall.status == "waiting", Consent.status.isnot(None) | (Person.do_not_contact == True)))  # noqa: E712
+    for row, consent, blocked in waiting.all():
+        if blocked or consent == "revoked":
+            _change(session, row, {"status": "cancelled", "note": "They don't want to be called."}, was="waiting")
+        elif consent == "granted":
+            _change(session, row, {"status": "planned", "note": None, "call_at": max(row.call_at, now)}, was="waiting")
+
+
+def ask(row):
+    """What we send somebody to ask for their yes: {text, whatsapp}. whatsapp: a link that opens the chat with the text
+    in it, None for a landline and when their number is known not to be on WhatsApp."""
+    from app.services import WA_STATUS_TAGS
+    p, minutes = row.person, min(row.script.max_minutes, 3)
+    about = f"the {p.company.name} website" if p.company else "your website"
+    number = f" It would ring from {config.TWILIO_VOICE_FROM}." if config.TWILIO_VOICE_FROM else ""
+    text = (f"Hi {p.first_name or 'there'}, this is {row.script.caller_company}. Can our AI assistant call you for about {minutes} "
+            f"minutes about {about}?{number} Please reply YES or NO.")
+    phone = normalize.phone(calls.number_for(p))
+    off = {t.name for t in p.tags} & {WA_STATUS_TAGS["invalid"], WA_STATUS_TAGS["none"]} or _landline(phone)
+    return {"text": text, "whatsapp": f"https://wa.me/{phone.lstrip('+')}?text={quote(text)}" if phone and not off else None}
+
+
+def _landline(phone):
+    try:
+        return phonenumbers.number_type(phonenumbers.parse(phone or "")) == phonenumbers.PhoneNumberType.FIXED_LINE
+    except phonenumbers.NumberParseException:
+        return False
 
 
 def _company(row):
@@ -86,7 +150,7 @@ def _change(session, row, values, was="planned"):
 
 
 def cancel(session, row, actor=None):
-    if not _change(session, row, {"status": "cancelled", "note": None}):
+    if not any(_change(session, row, {"status": "cancelled", "note": None}, was=s) for s in ("waiting", "planned")):
         raise ValueError(f"This call can't be cancelled any more: it is {row.status}.")
     audit.record(session, actor, "cancel", "planned_call", row.id, {"person_id": row.person_id})
     return row
@@ -104,9 +168,9 @@ def query(session, status=None):
 def for_panel(session, now=None):
     """Everything still to come, then what happened in the last week."""
     since = (now or utcnow()) - timedelta(days=7)
-    rows = query(session).filter((PlannedCall.status.in_(("planned", "calling"))) | (PlannedCall.updated_at >= since)
+    rows = query(session).filter((PlannedCall.status.in_(OPEN)) | (PlannedCall.updated_at >= since)
                                  | (PlannedCall.created_at >= since)).limit(100).all()
-    waiting = [r for r in rows if r.status in ("planned", "calling")]
+    waiting = [r for r in rows if r.status in OPEN]
     return sorted(waiting, key=lambda r: (r.call_at, r.id)) + [r for r in rows if r not in waiting]
 
 
@@ -118,6 +182,7 @@ def run_due(session, now=None):
     session.query(PlannedCall).filter(PlannedCall.status == "calling", PlannedCall.updated_at < now - STUCK_AFTER).update(
         {"status": "failed", "note": "Interrupted while calling: look at the call log before you call again."},
         synchronize_session=False)
+    _release(session, now)
     session.commit()
     if app_settings.load(session)["sending_paused"] or claude_calls.busy(session, now):
         return None

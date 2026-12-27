@@ -93,9 +93,9 @@ The server must be reachable over HTTPS.
 | `save_call_script` | write | Create or change a call script |
 | `delete_call_script` | write | Delete a call script and its planned calls |
 | `list_ai_conversations`, `get_ai_conversation` | read | What the AI agent and Claude said on calls and in tests: words, actions, outcome, reply time, the agent's instructions |
-| `plan_ai_calls` | **send** | The AI agent phones one or more people (or your own phone), now or at a time |
+| `plan_ai_calls` | **send** | The AI agent phones one or more people (or your own phone), now or at a time. People who have not agreed yet wait on the list until you record their yes in the panel |
 | `list_planned_calls` | read | Planned calls, what they wait for, how they went |
-| `cancel_planned_call` | write | Cancel a call that has not started |
+| `cancel_planned_call` | write | Take a planned or waiting call off the list |
 | `start_ai_call` | **send** | Ring somebody; Claude then talks. Returns the instructions for the call |
 | `ai_call_turn` | **send** | Say something on the call and wait for the answer |
 | `end_ai_call` | **send** | Say goodbye, hang up, store outcome and summary |

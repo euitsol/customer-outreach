@@ -7,6 +7,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from app import settings as app_settings
 from app.clock import utcnow
 from app.crm import agent_phone, call_agent, claude_calls, planned_calls
+from app.crm import people as people_svc
 from app.crm.sitechecks import KIND_KEYS
 from app.models import AgentCall, Company, PlannedCall, ScheduledEmail, SiteCheck, Task
 from app.web import app
@@ -88,8 +89,8 @@ def test_where_the_customer_is_and_what_time(db, monkeypatch):  # noqa: F811
 # ---------------------------------------------------------------------- planning
 
 def test_plan_names_every_problem_and_plans_nothing(db, script, twilio, monkeypatch):  # noqa: F811
-    good, cold = customer(db, "Good", "+35312345802"), customer(db, "Cold", "+35312345803", consent=None)
-    with pytest.raises(ValueError, match="Nothing was planned. Cold Kelly: .*agreed"):
+    good, cold = customer(db, "Good", "+35312345802"), customer(db, "Cold", "+35312345803", consent="revoked")
+    with pytest.raises(ValueError, match="Nothing was planned. Cold Kelly: .*opted out"):
         planned_calls.create(db, script, [good, cold])
     monkeypatch.setattr(claude_calls, "local_times", lambda number, when: [datetime(2026, 11, 1, 12)])
     with pytest.raises(ValueError, match="would be Sunday 12:00"):
@@ -116,6 +117,54 @@ def test_people_are_called_one_after_the_other(db, script, twilio):  # noqa: F81
     db.commit()
     assert planned_calls.run_due(db) is None and later.status == "planned"
     assert [r.status for r in db.query(PlannedCall).order_by(PlannedCall.id)] == ["called", "called", "planned"]
+
+
+def test_nobody_is_called_before_their_yes(db, script, twilio):  # noqa: F811
+    asked, silent = customer(db, "Asked", "+353871234501", consent=None), customer(db, "Silent", "+353871234502", consent=None)
+    first, second = planned_calls.create(db, script, [asked, silent], call_at=utcnow() + timedelta(minutes=1))
+    db.commit()
+    later = utcnow() + timedelta(days=5)
+    assert (first.status, second.status) == ("waiting", "waiting")
+    assert planned_calls.run_due(db, now=later) is None and twilio.placed == []            # however long it takes
+    with pytest.raises(ValueError, match="already has"):
+        planned_calls.create(db, script, [asked])
+    with pytest.raises(ValueError, match="how they agreed"):
+        planned_calls.agreed(db, first, "")
+    planned_calls.agreed(db, first, "whatsapp", now=later)
+    db.commit()
+    consent, = asked.consents
+    assert (consent.status, consent.source) == ("granted", "Said yes to an AI call on WhatsApp")
+    assert first.status == "planned" and first.call_at == later                             # not too old to be made
+    with pytest.raises(ValueError, match="not waiting"):
+        planned_calls.agreed(db, first, "whatsapp")
+    assert planned_calls.run_due(db, now=later).person_id == asked.id and len(twilio.placed) == 1
+    planned_calls.cancel(db, second)
+    assert second.status == "cancelled"
+
+
+def test_an_answer_recorded_elsewhere_counts_too(db, script, twilio):  # noqa: F811
+    yes, no = customer(db, "Yes", "+353871234503", consent=None), customer(db, "No", "+353871234504", consent=None)
+    rows = planned_calls.create(db, script, [yes, no], call_at=utcnow() + timedelta(hours=1))
+    people_svc.set_consent(db, yes, "phone", "granted")
+    people_svc.set_consent(db, no, "phone", "revoked")
+    db.commit()
+    planned_calls.run_due(db)
+    db.expire_all()
+    assert [r.status for r in rows] == ["planned", "cancelled"] and twilio.placed == []
+
+
+def test_who_opted_out_anywhere_is_not_asked_and_what_we_send(db, script, twilio):  # noqa: F811
+    out = customer(db, "Out", "+353871234505", consent=None)
+    people_svc.set_consent(db, out, "email", "revoked")
+    db.commit()
+    with pytest.raises(ValueError, match=r"opted out \(email\)"):
+        planned_calls.create(db, script, [out])
+    mobile, office = customer(db, "Mobile", "+353871234506", consent=None), customer(db, "Office", "+35312345871", consent=None)
+    first, second = planned_calls.create(db, script, [mobile, office])
+    got = planned_calls.ask(first)
+    assert got["whatsapp"].startswith("https://wa.me/353871234506?text=Hi%20Mobile")
+    assert "AI assistant" in got["text"] and "Mobile Bakery" in got["text"] and "+18175550123" in got["text"]
+    assert planned_calls.ask(second)["whatsapp"] is None                                    # a landline
 
 
 def test_a_missing_report_is_made_before_the_call(db, script, twilio):  # noqa: F811
@@ -246,6 +295,14 @@ def test_claude_plans_reviews_and_improves(db, script, twilio, mcp):  # noqa: F8
     assert mcp("get_ai_conversation", conversation_id=row.id)["script"] is None
 
 
+def test_claude_can_list_people_but_not_record_their_yes(db, script, twilio, mcp):  # noqa: F811
+    p = customer(db, "Listed", "+353871234508", consent=None)
+    row, = mcp("plan_ai_calls", script_id=script.id, person_ids=[p.id])["planned"]
+    assert row["status"] == "waiting" and mcp("list_planned_calls", status="waiting")["total"] == 1
+    planned_calls.run_due(db)
+    assert twilio.placed == [] and mcp("cancel_planned_call", planned_call_id=row["id"])["status"] == "cancelled"
+
+
 def test_planning_on_the_page(db, script, twilio):  # noqa: F811
     p = customer(db, "Page", "+35312345851")
     app.config["TESTING"] = True
@@ -259,7 +316,16 @@ def test_planning_on_the_page(db, script, twilio):  # noqa: F811
     page = c.post("/calls/agent/plan", data={"script_id": script.id, "person_ids": [p.id]}, headers=head, follow_redirects=True)
     assert "1 call planned" in page.get_data(as_text=True) and "Page Kelly" in page.get_data(as_text=True)
     row = db.query(PlannedCall).one()
-    assert "Call cancelled" in c.post(f"/calls/agent/plan/{row.id}/cancel", headers=head, follow_redirects=True).get_data(as_text=True)
+    assert "Taken off the list" in c.post(f"/calls/agent/plan/{row.id}/cancel", headers=head, follow_redirects=True).get_data(as_text=True)
+
+    cold = customer(db, "Cold", "+353871234507", consent=None)
+    page = c.post("/calls/agent/plan", data={"script_id": script.id, "person_ids": [cold.id]}, headers=head, follow_redirects=True)
+    html = page.get_data(as_text=True)
+    assert "waiting for a yes" in html and "They said yes" in html and "wa.me/353871234507" in html
+    row = db.query(PlannedCall).filter_by(person_id=cold.id).one()
+    page = c.post(f"/calls/agent/plan/{row.id}/agreed", data={"how": "whatsapp"}, headers=head, follow_redirects=True)
+    db.expire_all()
+    assert "will call Cold Kelly" in page.get_data(as_text=True) and row.status == "planned"
 
     new = customer(db, "Unchecked", "+35312345852", checked=False)
     first = c.post("/calls/agent/phone", data={"script_id": script.id, "person_id": new.id}, headers=head).get_json()

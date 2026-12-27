@@ -1054,7 +1054,8 @@ def plan_ai_calls(session, actor, script_id, person_ids=None, call_at=None, own_
     company = _get(session, Company, company_id, "Company") if company_id else None
     rows = planned_calls.create(session, script, people, own_phone=own_phone, company=company, call_at=_dt(call_at), actor=actor)
     return {"planned": [_planned_view(session, r) for r in rows],
-            "note": "Called one after the other. A website without a report is checked first. See list_planned_calls."}
+            "note": "Called one after the other. A website without a report is checked first. status `waiting`: not called until "
+                    "they agreed; the user asks them and records the yes in the panel. See list_planned_calls."}
 
 
 def list_planned_calls(session, status="planned", limit=50):

@@ -64,11 +64,21 @@ Under **Live** at the top of the page you see every AI call while it happens: wh
 ## Plan calls to several people
 
 1. Under **Planned calls**, choose the **script** and, if you like, a **time**. Without a time the first call starts in a moment.
-2. Type a name, pick the person, and repeat for everyone you want to call. People without recorded permission for phone calls cannot be picked.
+2. Type a name, pick the person, and repeat for everyone you want to call. People who have not agreed to an AI call yet can be picked too: they wait on the list.
    You see where each person is and what time it is there. The place comes from the company in the CRM, or from the phone number when the CRM has none; the time comes from the phone number.
 3. Press **Plan calls**. They are called one after the other.
 
-The list shows what is planned, what a call is waiting for, and the result with **Open** for the conversation. **Cancel** stops a call that has not started. A call that cannot be made at its time, for example at the weekend, waits up to three days. **Pause all sending** also stops planned calls.
+The list shows what is planned, what a call is waiting for, and the result with **Open** for the conversation. **Remove** takes a call that has not started off the list. A call that cannot be made at its time, for example at the weekend, waits up to three days. **Pause all sending** also stops planned calls.
+
+### People who have not agreed yet
+
+They are on the list as **Waiting for their yes**, and the AI does not call them.
+
+1. Press **Ask on WhatsApp**. It opens the chat with a message you can change before you send it. A landline is not on WhatsApp: ask by email or phone.
+2. When they say yes, choose how they told you and press **They said yes**. This is saved as their permission, with your name. The AI then calls at the planned time, or as soon as possible in their working hours.
+3. When they say no, press **Remove**.
+
+Press **They said yes** only after a real yes. People who opted out of your emails, WhatsApp messages or calls cannot be put on the list.
 
 ## Improve it with Claude
 

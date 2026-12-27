@@ -27,7 +27,7 @@ def index():
                            model=config.GEMINI_LIVE_MODEL, script_id=int_arg("script_id"),
                            ws_url=config.CALL_AGENT_WS_URL, ws_port=config.CALL_AGENT_PORT,
                            voice_ready=voice.configured(), own_phones=claude_calls.own_phones(sess), hours=claude_calls.HOURS,
-                           caller_id=config.TWILIO_VOICE_FROM, planned=planned_calls.for_panel(sess),
+                           caller_id=config.TWILIO_VOICE_FROM, planned=planned_calls.for_panel(sess), ask=planned_calls.ask, said_yes=planned_calls.SAID_YES,
                            there=lambda p: claude_calls.where(p.person, at=p.call_at) if p.person else None)
 
 
@@ -181,7 +181,26 @@ def plan():
             raise ValueError("Write the time as date and hour.")
         rows = planned_calls.create(sess, script, people, call_at=call_at, actor=actor())
         sess.commit()
-        ok(f"{len(rows)} call{'s' if len(rows) != 1 else ''} planned" + ("." if typed else ": the first one starts in a moment."))
+        ready = sum(r.status == "planned" for r in rows)
+        if ready:
+            ok(f"{ready} call{'s' if ready != 1 else ''} planned" + ("." if typed else ": the first one starts in a moment."))
+        if ready < len(rows):
+            ok(f"{len(rows) - ready} on the list, waiting for a yes: ask them, then press \"They said yes\".")
+    except ValueError as e:
+        sess.rollback()
+        err(str(e))
+    return redirect(url_for("call_agent.index") + "#planned")
+
+
+@bp.route("/calls/agent/plan/<int:row_id>/agreed", methods=["POST"])
+def agreed(row_id):
+    """Somebody on the list told us they are fine with the call."""
+    sess = db()
+    row = get_or_404(PlannedCall, row_id)
+    try:
+        planned_calls.agreed(sess, row, request.form.get("how"), actor())
+        sess.commit()
+        ok(f"Saved. The AI agent will call {row.person.display_name}, in working hours where they are.")
     except ValueError as e:
         sess.rollback()
         err(str(e))
@@ -194,7 +213,7 @@ def cancel_plan(row_id):
     try:
         planned_calls.cancel(sess, get_or_404(PlannedCall, row_id), actor())
         sess.commit()
-        ok("Call cancelled.")
+        ok("Taken off the list.")
     except ValueError as e:
         sess.rollback()
         err(str(e))

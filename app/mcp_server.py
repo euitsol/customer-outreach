@@ -489,9 +489,10 @@ async def get_ai_conversation(conversation_id: int, ctx: Context, include_brief:
 async def plan_ai_calls(script_id: int, ctx: Context, person_ids: list[int] | None = None, call_at: str | None = None,
                         own_phone: str | None = None, company_id: int | None = None) -> dict:
     """Let the AI agent phone people with a script, one after the other: the agent talks, not you. call_at: when to start
-    (ISO 8601, UTC or with an offset); without it, as soon as possible. Every person needs recorded permission for phone
-    calls (only the user can record it, on the person's page) and the time must be working hours where they are; if one
-    can't be called, nothing is planned and all reasons are given. Instead of people: own_phone (a team number, with
+    (ISO 8601, UTC or with an offset); without it, as soon as possible. People without recorded permission for phone
+    calls are put on the list as `waiting` and are not called until the user has recorded their yes in the panel
+    (Calls > AI agent > Planned calls); you can't record it. The time must be working hours where they are; if one
+    can't be planned, nothing is and all reasons are given. Instead of people: own_phone (a team number, with
     company_id to play that customer). Afterwards the promised email goes out after 10 minutes (list_scheduled_emails).
     Only when the user asked for these calls. Requires the 'send' permission."""
     return await run(ctx, "send", actions.plan_ai_calls, script_id, person_ids, call_at, own_phone, company_id)
@@ -499,14 +500,14 @@ async def plan_ai_calls(script_id: int, ctx: Context, person_ids: list[int] | No
 
 @server.tool(annotations=READ)
 async def list_planned_calls(ctx: Context, status: str = "planned", limit: int = 50) -> dict:
-    """Calls the AI agent will make or made from a plan. status: planned | calling | called | skipped | failed | cancelled |
-    all. `note` says what a call waits for or why it was not made; conversation_id opens what was said."""
+    """Calls the AI agent will make or made from a plan. status: waiting (for the person's yes) | planned | calling | called |
+    skipped | failed | cancelled | all. `note` says what a call waits for or why it was not made; conversation_id opens what was said."""
     return await run(ctx, "read", actions.list_planned_calls, status, limit)
 
 
 @server.tool(annotations=WRITE)
 async def cancel_planned_call(planned_call_id: int, ctx: Context) -> dict:
-    """Cancel a planned call that has not started."""
+    """Take a call off the list, planned or waiting, that has not started."""
     return await run(ctx, "write", actions.cancel_planned_call, planned_call_id)
 
 

@@ -276,14 +276,15 @@
       field.type = "hidden"; field.name = "person_ids"; field.value = p.id;
       drop.type = "button"; drop.className = "chip-drop"; drop.textContent = "\u00d7"; drop.setAttribute("aria-label", "Remove " + p.name);
       drop.addEventListener("click", () => chip.remove());
+      if (!p.ai_ok) chip.append("(needs a yes) ");
       chip.append(field, drop);
       chosenPeople.append(chip);
-    }, () => {});
+    }, () => {}, true);
     planPerson.addEventListener("keydown", e => { if (e.key === "Enter") e.preventDefault(); });
   }
 
-  /* Type a name, pick a person who agreed to phone calls. */
-  function findPeople(input, list, pick, changed) {
+  /* Type a name, pick a person who agreed to phone calls, or with `anyone` also those we still have to ask. */
+  function findPeople(input, list, pick, changed, anyone) {
     let find = null;
     input.addEventListener("input", () => {
       changed();
@@ -300,9 +301,9 @@
           if (!p) { li.className = "off small"; li.textContent = "No one with a phone number matches."; list.append(li); return; }
           name.textContent = p.name;
           sub.className = "small muted";
-          sub.textContent = [p.phone, p.company, there(p.where), p.blocked ? "do not contact" : p.ai_ok ? "" : "no permission for calls recorded"].filter(Boolean).join(" · ");
+          sub.textContent = [p.phone, p.company, there(p.where), p.blocked ? "do not contact" : p.ai_ok ? "" : anyone ? "has not agreed yet" : "no permission for calls recorded"].filter(Boolean).join(" · ");
           li.append(name, sub);
-          if (p.blocked || !p.ai_ok) li.className = "off";
+          if (p.blocked || !(p.ai_ok || anyone)) li.className = "off";
           else {
             const choose = () => { list.hidden = true; pick(p); };
             li.tabIndex = 0;
