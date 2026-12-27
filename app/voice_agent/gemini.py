@@ -1,6 +1,6 @@
 """Google Gemini Live over its raw WebSocket: one model that listens and speaks.
 
-Sound in is 16-bit mono PCM at 16 kHz, sound out the same at 24 kHz. `events()` turns Google's messages into
+Sound in is 16-bit mono PCM (16 kHz from a browser, 8 kHz from a phone), sound out the same at 24 kHz. `events()` turns Google's messages into
 small tuples, so the rest of the code does not depend on this provider.
 """
 import asyncio
@@ -109,10 +109,10 @@ class GeminiSession:
         except websockets.ConnectionClosed as e:
             raise ModelError(explain(e)) from None
 
-    async def hear(self, pcm):
-        """Sound from the other side of the line."""
+    async def hear(self, pcm, rate=MIC_RATE):
+        """Sound from the other side of the line, 16-bit mono at `rate` samples a second."""
         await self._send_live({"realtimeInput": {"audio": {
-            "data": base64.b64encode(pcm).decode(), "mimeType": f"audio/pcm;rate={MIC_RATE}"}}})
+            "data": base64.b64encode(pcm).decode(), "mimeType": f"audio/pcm;rate={rate}"}}})
 
     async def tell(self, text):
         """A stage direction for the agent; the person on the line does not hear it."""

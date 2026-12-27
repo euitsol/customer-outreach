@@ -3,7 +3,7 @@ from flask import Blueprint, Response, abort, request
 
 from app import config
 from app.channels import voice, whatsapp
-from app.crm import calls, claude_calls, conversations
+from app.crm import agent_phone, calls, claude_calls, conversations
 from app.views.common import db
 
 bp = Blueprint("webhooks", __name__)
@@ -90,6 +90,7 @@ def voice_status():
     call = calls.record_status(sess, form)
     if call is not None:
         claude_calls.phone_status(sess, call)
+        agent_phone.phone_status(sess, call)
     sess.commit()
     if call is not None and call.direction == "in" and form.get("DialCallStatus") and call.status != "completed":
         return _twiml(voice.reject_twiml(NOBODY))          # the caller is still on the line: say why it stops
@@ -124,3 +125,23 @@ def ai_machine(conversation_id):
     claude_calls.picked_up_by(sess, conversation_id, form.get("AnsweredBy"))
     sess.commit()
     return "", 204
+
+
+@bp.route(voice.AGENT_PATH + "/<int:conversation_id>", methods=["POST"])
+def agent_answered(conversation_id):
+    """Somebody picked up a call by the AI agent: connect the sound to the caller service."""
+    _voice_form()
+    sess = db()
+    twiml = agent_phone.answered(sess, conversation_id)
+    sess.commit()
+    return _twiml(twiml)
+
+
+@bp.route(voice.AGENT_PATH + "/<int:conversation_id>/after", methods=["POST"])
+def agent_after(conversation_id):
+    """The agent has finished, or its sound never got through."""
+    _voice_form()
+    sess = db()
+    twiml = agent_phone.after(sess, conversation_id)
+    sess.commit()
+    return _twiml(twiml)

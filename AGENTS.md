@@ -38,7 +38,8 @@ outside tests (any SQLite URL works for experiments).
 | Sending one campaign email | `app/sender.py`, `app/mailer.py`, loop in `app/worker.py` |
 | IMAP replies / bounces | `app/reply_checker.py` |
 | Voice calls (softphone): token + TwiML / approve, log, progress / page / browser | `app/channels/voice.py` / `app/crm/calls.py` / `app/views/calls.py` / `static/calls.js` |
-| AI calling agent (browser tests only): scripts, brief, tools / live audio process / Gemini + conversation / page / browser | `app/crm/call_agent.py` / `app/caller.py` / `app/voice_agent/` / `app/views/call_agent.py` / `static/agent.js`, `agent-mic.js` |
+| Phone calls by the AI agent: start, stop, promises → tasks / phone sound | `app/crm/agent_phone.py` (rules: `claude_calls.approve`) / `app/voice_agent/phone.py` |
+| AI calling agent: scripts, brief, tools / live audio process / Gemini + conversation / page / browser | `app/crm/call_agent.py` / `app/caller.py` / `app/voice_agent/` / `app/views/call_agent.py` / `static/agent.js`, `agent-mic.js` |
 | Phone calls on which Claude talks (MCP): who may be called, turns, ending / Twilio REST + TwiML / webhooks | `app/crm/claude_calls.py` / `app/channels/voice.py` / `app/views/webhooks.py` (`/voice/ai/...`) |
 | WhatsApp API + webhook parsing | `app/channels/whatsapp.py`; processing in `app/crm/conversations.py` |
 | Pages | `app/views/<area>.py` + `templates/<area>/` |
@@ -61,7 +62,7 @@ outside tests (any SQLite URL works for experiments).
 4. **Consent and suppression are checked in services**, not in views: `services.sendable()`,
    `email_consent_ok()`, `not_suppressed()` in worker queries; `conversations.send` for 1:1 messages;
    `calls.start` for phone calls (Twilio only gets a `<Dial>` for a call that passed it), plus
-   `claude_calls.check_allowed` when an AI talks (recorded phone consent or our own phones, working hours, limits).
+   `claude_calls.approve` when an AI talks (recorded phone consent or our own phones, working hours, limits).
    Any new outbound path must reuse them.
 5. **Audit every write** that a user/API/Claude can trigger: pass an `audit.Actor` (`views.common.actor()`
    in views, `apikeys.actor_for(key, ...)` in API/MCP).

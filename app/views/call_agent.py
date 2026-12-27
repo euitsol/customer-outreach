@@ -1,10 +1,11 @@
-"""Calls > AI agent: the scripts, a test conversation in the browser, and what was said in past tests."""
+"""Calls > AI agent: the scripts, a test conversation in the browser, phone calls by the agent, and what was said."""
 from flask import Blueprint, jsonify, redirect, render_template, request, url_for
 from sqlalchemy.orm import selectinload
 
 from app import config
-from app.crm import call_agent
-from app.models import AgentCall, Call, CallScript, Company
+from app.channels import voice
+from app.crm import agent_phone, call_agent, claude_calls
+from app.models import AgentCall, Call, CallScript, Company, Person
 from app.views.common import actor, current_user, db, err, get_or_404, int_arg, ok, paginate
 
 bp = Blueprint("call_agent", __name__)
@@ -21,7 +22,8 @@ def index():
     return render_template("calls/agent.html", scripts=sess.query(CallScript).order_by(CallScript.name).all(),
                            page=paginate(tests, 25), ready=call_agent.configured(), outcomes=call_agent.OUTCOMES,
                            model=config.GEMINI_LIVE_MODEL, script_id=int_arg("script_id"),
-                           ws_url=config.CALL_AGENT_WS_URL, ws_port=config.CALL_AGENT_PORT)
+                           ws_url=config.CALL_AGENT_WS_URL, ws_port=config.CALL_AGENT_PORT,
+                           voice_ready=voice.configured(), own_phones=claude_calls.own_phones(sess), hours=claude_calls.HOURS)
 
 
 @bp.route("/calls/agent/companies.json")
@@ -51,6 +53,41 @@ def start():
         return jsonify(error=str(e)), 400
     sess.commit()
     return jsonify(id=call.id, ticket=ticket, url=url_for("call_agent.test", call_id=call.id))
+
+
+@bp.route("/calls/agent/phone", methods=["POST"])
+def phone():
+    """The agent rings one of our own phones, or a person who agreed to phone calls."""
+    sess, form = db(), request.form
+    script = sess.get(CallScript, int_arg("script_id", 0, form))
+    if script is None:
+        return jsonify(error="Choose a script first."), 400
+    person = sess.get(Person, int_arg("person_id", 0, form))
+    own = None if person is not None else (form.get("own_phone") or "").strip()
+    company = sess.get(Company, int_arg("company_id", 0, form)) if own else None
+    try:
+        if person is None and not own:
+            raise ValueError("Choose whom to phone.")
+        row = agent_phone.start(sess, script, person=person, own_phone=own, company=company, actor=actor())
+    except ValueError as e:
+        sess.rollback()
+        return jsonify(error=str(e)), 400
+    sess.commit()
+    return jsonify(id=row.id, to=row.call.to_number, url=url_for("call_agent.test", call_id=row.id),
+                   status_url=url_for("calls.status", call_id=row.call_id),
+                   hangup_url=url_for("call_agent.hang_up", call_id=row.id))
+
+
+@bp.route("/calls/agent/phone/<int:call_id>/hangup", methods=["POST"])
+def hang_up(call_id):
+    row = agent_phone.get(db(), call_id)
+    if row is None:
+        return jsonify(error="No such call."), 404
+    try:
+        agent_phone.hang_up(db(), row)
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(ok=True)
 
 
 @bp.route("/calls/agent/tests/<int:call_id>")

@@ -200,7 +200,7 @@ class FakeModel:
     async def __aexit__(self, *exc):
         pass
 
-    async def hear(self, pcm):
+    async def hear(self, pcm, rate=16000):
         self.sound.append(pcm)
 
     async def tell(self, text):
@@ -219,6 +219,8 @@ class FakeModel:
 
 
 class FakeLine:
+    rate = 16000
+
     def __init__(self, *incoming):
         self.incoming, self.played, self.shown, self.cleared = list(incoming), [], [], 0
 

@@ -34,7 +34,8 @@ class NotFound(LookupError):
 
 
 def _get(session, conversation_id, lock=False):
-    q = session.query(AgentCall).filter(AgentCall.id == conversation_id, AgentCall.call_id.isnot(None))
+    q = session.query(AgentCall).filter(AgentCall.id == conversation_id, AgentCall.call_id.isnot(None),
+                                        AgentCall.ticket_hash == "")      # not one of the agent's own calls
     row = (q.with_for_update() if lock else q).first()
     if row is None:
         raise NotFound(f"AI call {conversation_id} not found.")
@@ -77,17 +78,15 @@ def check_allowed(session, person, number, now=None):
                               f"It is {clock} there now.")
     recent = session.query(AgentCall).filter(AgentCall.call_id.isnot(None))
     if recent.filter(AgentCall.turn != "over", AgentCall.created_at > now - STUCK_AFTER).first():
-        raise CallBlocked("Another AI call is still going on. End it first (end_ai_call).")
+        raise CallBlocked("Another AI call is still going on. Wait until it is over, or end it first.")
     today = recent.filter(AgentCall.created_at > now - timedelta(days=1)).with_entities(func.count(AgentCall.id)).scalar()
     if today >= config.CLAUDE_CALLS_PER_DAY:
         raise CallBlocked(f"The limit of {config.CLAUDE_CALLS_PER_DAY} AI calls in 24 hours is reached (CLAUDE_CALLS_PER_DAY).")
 
 
-# ---------------------------------------------------------------------- Claude's side
-
-def start(session, script, person=None, own_phone=None, opening=None, company=None, actor=None, now=None):
-    """Ring a person, or one of our own phones (then `company` is the customer we play). Returns the AgentCall.
-    No commit."""
+def approve(session, person=None, own_phone=None, company=None, actor=None, now=None):
+    """Every AI call starts here: (Call, person, company) when it may be placed, else CallBlocked / ValueError.
+    `company` goes with one of our own phones: the customer we play. No commit."""
     if (person is None) == (not own_phone):
         raise ValueError("Give either a person or one of your own phones.")
     if company is not None and person is not None:
@@ -102,17 +101,26 @@ def start(session, script, person=None, own_phone=None, opening=None, company=No
         person = None                                   # we play this customer: not whoever owns the phone
     elif person is not None:
         company = person.company
+    return call, person, company
+
+
+# ---------------------------------------------------------------------- Claude's side
+
+def start(session, script, person=None, own_phone=None, opening=None, company=None, actor=None, now=None):
+    """Ring a person, or one of our own phones. Returns the AgentCall. No commit."""
+    call, person, company = approve(session, person, own_phone, company, actor, now)
     row = AgentCall(script_id=script.id, company_id=company.id if company is not None else None,
                     user_id=actor.user_id if actor is not None else None, call_id=call.id, turn="dialling", status="live",
-                    ticket_hash="", brief=call_agent.build_brief(session, script, company, claude=True, person=person), voice=script.voice,
-                    language=script.language, max_minutes=script.max_minutes, transcript=[], actions=[])
+                    ticket_hash="", brief=call_agent.build_brief(session, script, company, claude=True, person=person),
+                    voice=script.voice, language=script.language, max_minutes=script.max_minutes, transcript=[], actions=[])
     # who is calling, and that it is an AI, is said by the server: it can't be forgotten or talked away
     _add(row, "agent", f"Hello, this is an AI assistant calling for {script.caller_company}. "
                        + " ".join((opening or script.opening).split())[:MAX_SAY])
     session.add(row)
     session.flush()
     try:
-        call.external_id = voice.place_call(call.to_number, row.id, script.max_minutes * 60)
+        call.external_id = voice.place_call(call.to_number, f"{voice.AI_PATH}/{row.id}", script.max_minutes * 60,
+                                            detect_machine=True)
     except voice.VoiceError as e:
         raise ValueError(f"The call could not be placed. {e}") from None
     audit.record(session, actor, "ai_call", "call", call.id, {"to": call.to_number, "script": script.name,
@@ -160,7 +168,13 @@ def end(session, conversation_id, goodbye, outcome, summary, actor=None):
         raise ValueError(f"outcome must be one of: {', '.join(call_agent.AGENT_OUTCOMES)}.")
     if row.turn != "over":
         goodbye = " ".join((goodbye or "").split())[:MAX_SAY]
-        if _change(row, voice.say_goodbye(goodbye, row.language, _man(row))) and goodbye:
+        if row.turn == "dialling":                      # still ringing: there is nobody to say goodbye to
+            row.transcript = []
+            try:
+                voice.hang_up(row.call.external_id)
+            except voice.VoiceError as e:
+                raise ValueError(str(e)) from None
+        elif _change(row, voice.say_goodbye(goodbye, row.language, _man(row))) and goodbye:
             _add(row, "agent", goodbye)
         _over(row, outcome)
     row.outcome, row.summary = outcome, (summary or "").strip() or None
@@ -255,7 +269,7 @@ def phone_status(session, call):
     """The phone call itself changed (`calls.record_status`): close the conversation when it is finished."""
     if call.status not in calls.FINAL or call.direction == "in":
         return
-    row = session.query(AgentCall).filter(AgentCall.call_id == call.id).with_for_update().first()
+    row = session.query(AgentCall).filter(AgentCall.call_id == call.id, AgentCall.ticket_hash == "").with_for_update().first()
     if row is None:
         return
     if call.status == "failed" and row.turn != "over":

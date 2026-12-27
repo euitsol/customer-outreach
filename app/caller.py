@@ -1,10 +1,13 @@
-"""The AI calling agent's live process (container `caller`): joins a browser to the model for a test conversation.
+"""The AI calling agent's live process (container `caller`): joins a browser (test) or a phone call to the model.
 
     python -m app.caller
 
 The panel approves a conversation first and hands the browser a one-time ticket (`call_agent.start_test`); the
 ticket is the first message on the WebSocket, so it never appears in a URL or a proxy log. After that, binary
 frames are sound (16 kHz up, 24 kHz down) and text frames are JSON.
+
+Phone calls (`agent_phone.start`) arrive on the same address: Twilio opens the WebSocket, says "connected", and its
+start message carries the ticket.
 """
 import asyncio
 import json
@@ -18,10 +21,11 @@ from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocketDisconnect
 
 from app import config
-from app.crm import call_agent
+from app.crm import agent_phone, call_agent
 from app.db import SessionLocal, init_db
 from app.voice_agent.conversation import Conversation
-from app.voice_agent.gemini import GeminiSession, ModelError
+from app.voice_agent.gemini import MIC_RATE, GeminiSession, ModelError
+from app.voice_agent.phone import PhoneLine
 
 PATH = "/agent-audio"
 TICKET_SECONDS = 10
@@ -31,6 +35,7 @@ _live = set()                   # agent_calls ids being talked in right now
 
 class BrowserLine:
     """The person testing, on the other end of a WebSocket."""
+    rate = MIC_RATE
 
     def __init__(self, ws):
         self.ws = ws
@@ -65,6 +70,9 @@ class BrowserLine:
     async def clear(self):
         await self.show(type="clear")
 
+    async def finish(self):
+        """The page plays what it has received before it closes."""
+
 
 def _in_session(work):
     """Run `work(session)` and commit; for use in a thread, the event loop must not wait for the database."""
@@ -89,28 +97,35 @@ def _join(call_id, ticket):
 
 
 async def _refuse(ws, text):
-    await ws.send_json({"type": "error", "text": text})
-    await ws.close()
+    try:
+        await ws.send_json({"type": "error", "text": text})
+        await ws.close()
+    except (RuntimeError, WebSocketDisconnect):
+        pass                                        # they left first
 
 
-async def _talk(line, call):
-    """The whole conversation; however it goes, its record is closed."""
+async def _talk(line, call, store=call_agent.finish):
+    """The whole conversation; however it goes, its record is closed (`store`)."""
     talk, stopped, problem = None, None, None
     try:
         async with GeminiSession(call["brief"], call_agent.TOOLS, call["voice"], call["language"]) as model:
             await line.show(type="ready")
             talk = Conversation(line, model, call["seconds"], call_agent.rehearse_action)
             stopped = await talk.run()
+            if stopped == "ended":
+                await line.finish()
     except ModelError as e:
         problem = str(e)
     except Exception:  # noqa: BLE001
         print("ai agent error:", traceback.format_exc(), flush=True)
         problem = "Something went wrong in the AI agent; the server log has the details."
     finally:
-        await asyncio.shield(asyncio.to_thread(_in_session, lambda session: call_agent.finish(
+        await asyncio.shield(asyncio.to_thread(_in_session, lambda session: store(
             session, call["id"], transcript=talk.transcript if talk else (), actions=talk.actions if talk else (),
             delays=talk.delays if talk else (), outcome="error" if problem else stopped, error=problem)))
-    print(f"ai agent test {call['id']}: {problem or stopped}", flush=True)
+    spoke = getattr(line, "first_word", None)
+    print(f"ai agent {'call' if isinstance(line, PhoneLine) else 'test'} {call['id']}: {problem or stopped}"
+          + (f" (first word after {spoke:.1f} s)" if spoke else ""), flush=True)
     if problem:
         await line.show(type="error", text=problem)
     else:
@@ -126,19 +141,28 @@ async def agent_audio(ws):
         return await _refuse(ws, "The browser did not identify itself.")
     if hello is None:
         return
+    store = call_agent.finish
+    if isinstance(hello, dict) and hello.get("event") == "connected":           # Twilio: a phone call
+        line, store = PhoneLine(ws), agent_phone.finish
+        try:
+            hello = await asyncio.wait_for(line.begin(), TICKET_SECONDS)
+        except TimeoutError:
+            hello = None
+        if hello is None:
+            return
     if len(_live) >= config.CALL_AGENT_MAX_SESSIONS:
-        return await _refuse(ws, "Other people are testing the agent right now. Try again in a few minutes.")
+        return await _refuse(ws, "Other people are using the agent right now. Try again in a few minutes.")
     call = await asyncio.to_thread(_join, hello.get("id"), hello.get("ticket")) if isinstance(hello, dict) else None
     if call is None:
         return await _refuse(ws, "This conversation has expired. Press Start again.")
     _live.add(call["id"])
     try:
-        await _talk(line, call)
+        await _talk(line, call, store)
     finally:
         _live.discard(call["id"])
     try:
         await ws.close()
-    except RuntimeError:
+    except (RuntimeError, WebSocketDisconnect):
         pass                                        # already closed from the other side
 
 

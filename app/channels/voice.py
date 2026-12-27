@@ -92,10 +92,11 @@ def reject_twiml(reason):
 EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response/>'
 
 
-# ---------------------------------------------------------------------- calls the server places itself (Claude talks)
+# ---------------------------------------------------------------------- calls the server places itself (an AI talks)
 
 API = "https://api.twilio.com/2010-04-01"
-AI_PATH = "/webhooks/twilio/voice/ai"        # + /<agent_calls id>, /heard, /machine
+AI_PATH = "/webhooks/twilio/voice/ai"        # Claude talks: + /<agent_calls id>, /heard, /machine
+AGENT_PATH = "/webhooks/twilio/voice/agent"  # the AI agent talks: + /<agent_calls id>, /after
 RING_SECONDS = 30
 # (language, sounds like a man) -> Twilio's name for a natural voice
 SPEAKERS = {("en-GB", False): "Polly.Amy-Neural", ("en-GB", True): "Polly.Brian-Neural",
@@ -126,17 +127,18 @@ def _calls_api(path, data):
     return body
 
 
-def place_call(number, conversation_id, max_seconds):
-    """Ring `number`; when it is answered Twilio asks AI_PATH/<conversation_id> what to say. Returns the CallSid.
-    An answering machine is recognised in the background, so a person is greeted at once."""
-    ours = f"{config.TRACK_BASE_URL}{AI_PATH}/{int(conversation_id)}"
-    body = _calls_api("", {
-        "To": number, "From": config.TWILIO_VOICE_FROM, "Url": ours, "Method": "POST", "Timeout": str(RING_SECONDS),
-        "TimeLimit": str(int(max_seconds)), "StatusCallback": config.TRACK_BASE_URL + STATUS_PATH,
-        "StatusCallbackEvent": ["initiated", "ringing", "answered", "completed"],
-        "MachineDetection": "Enable", "AsyncAmd": "true", "AsyncAmdStatusCallback": ours + "/machine",
+def place_call(number, path, max_seconds, detect_machine=False):
+    """Ring `number`; when it is answered Twilio asks `path` on our address what to do. Returns the CallSid. With
+    `detect_machine` Twilio reports to `path`/machine who picked up, in the background, so a person is greeted at once."""
+    ours = config.TRACK_BASE_URL + path
+    data = {"To": number, "From": config.TWILIO_VOICE_FROM, "Url": ours, "Method": "POST", "Timeout": str(RING_SECONDS),
+            "TimeLimit": str(int(max_seconds)), "StatusCallback": config.TRACK_BASE_URL + STATUS_PATH,
+            "StatusCallbackEvent": ["initiated", "ringing", "answered", "completed"]}
+    if detect_machine:
         # businesses answer with a longer greeting than people at home: don't mistake it for a machine
-        "MachineDetectionSpeechThreshold": "3500"})
+        data |= {"MachineDetection": "Enable", "AsyncAmd": "true", "AsyncAmdStatusCallback": ours + "/machine",
+                 "MachineDetectionSpeechThreshold": "3500"}
+    body = _calls_api("", data)
     if not body.get("sid"):
         raise VoiceError("Twilio gave an unexpected answer.")
     return body["sid"]
@@ -145,6 +147,22 @@ def place_call(number, conversation_id, max_seconds):
 def change_call(call_sid, twiml):
     """Replace what a running call is doing."""
     _calls_api(f"/{call_sid}", {"Twiml": twiml})
+
+
+def hang_up(call_sid):
+    """End a call, ringing or answered."""
+    try:
+        _calls_api(f"/{call_sid}", {"Status": "completed"})
+    except VoiceError as e:
+        if e.code != 21220:                         # already over
+            raise
+
+
+def stream_twiml(url, conversation_id, ticket, after_path):
+    """Connect the call's sound, both ways, to our WebSocket; when that ends Twilio asks `after_path`."""
+    return _document(f'<Connect><Stream url={quoteattr(url)}><Parameter name="id" value="{int(conversation_id)}"/>'
+                     f'<Parameter name="ticket" value={quoteattr(ticket)}/></Stream></Connect>'
+                     f'<Redirect method="POST">{escape(config.TRACK_BASE_URL + after_path)}</Redirect>')
 
 
 def _say(text, language, man=False):

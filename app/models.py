@@ -649,14 +649,14 @@ class CallScript(Base):
 class AgentCall(Base):
     """One conversation with an AI. Without `call_id` it is a test: a panel user plays the customer in the browser,
     nobody is phoned and the agent's actions are written down, not carried out. With `call_id` it is a real phone
-    call on which Claude (over MCP) decides what is said; `turn` says whose move it is."""
+    call: by the agent itself, or (`by_claude`) one on which Claude decides over MCP what is said."""
     __tablename__ = "agent_calls"
     id = Column(Integer, primary_key=True)
     script_id = Column(Integer, ForeignKey("call_scripts.id", ondelete="SET NULL"), index=True)
     company_id = Column(Integer, ForeignKey("companies.id", ondelete="SET NULL"), index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
     status = Column(String(15), nullable=False, default="waiting")    # waiting | live | completed | failed
-    ticket_hash = Column(String(64), nullable=False)                  # lets one browser join, once
+    ticket_hash = Column(String(64), nullable=False)                  # lets one sound connection join, once; "" = Claude, no sound
     brief = Column(Text, nullable=False)                              # exactly what the agent was told
     voice = Column(String(50), nullable=False)
     language = Column(String(20), nullable=False)
@@ -668,7 +668,7 @@ class AgentCall(Base):
     reply_ms = Column(Integer)                                        # median wait for the agent's answer
     error = Column(Text)
     call_id = Column(Integer, ForeignKey("calls.id", ondelete="SET NULL"), index=True)
-    turn = Column(String(10))                                         # phone: dialling | person | agent | over
+    turn = Column(String(10))                                         # phone: dialling | person | agent | over (agent's own: dialling | over)
     created_at = _created()
     started_at = Column(DateTime)
     ended_at = Column(DateTime)
@@ -677,6 +677,10 @@ class AgentCall(Base):
     company = relationship("Company")
     user = relationship("User")
     call = relationship("Call")
+
+    @property
+    def by_claude(self):
+        return self.call_id is not None and not self.ticket_hash
 
     @property
     def seconds(self):

@@ -149,7 +149,7 @@
   }
 
   async function start() {
-    if (now) return;
+    if (now || ringing) return;
     if (company.value.trim() && !companyId) { say("Pick the company from the list, or empty the box.", "bad"); company.focus(); return; }
     const c = now = { playing: new Set(), playAt: 0, waits: [], lines: {}, muted: false };
     busy(true);
@@ -189,6 +189,82 @@
     muteBtn.textContent = now.muted ? "Unmute" : "Mute";
   });
   window.addEventListener("beforeunload", e => { if (now) e.preventDefault(); });
+
+  /* ---- a phone call by the agent: the server rings, this page only shows how it stands ---- */
+  const whom = el("whom"), ringBtn = el("ring"), ringStop = el("ring-stop"), person = el("person"), people = el("people");
+  let personId = "", ringing = null;
+
+  function called(call, text, kind) {
+    if (ringing !== call) return;
+    ringing = null;
+    ringBtn.hidden = false; ringStop.hidden = true; startBtn.disabled = false;
+    say(text, kind);
+    result.querySelector("a").href = call.url; result.hidden = false;
+  }
+
+  async function follow(call) {
+    if (ringing !== call) return;
+    try {
+      const state = await request(call.status_url);
+      if (state.final) { called(call, "Call over: " + state.outcome, state.status === "completed" ? "good" : "bad"); return; }
+      say((state.status === "in-progress" ? "In call with " : "Ringing ") + call.to, state.status === "in-progress" ? "good" : "busy");
+    } catch (e) { /* try again */ }
+    setTimeout(() => follow(call), 1500);
+  }
+
+  if (whom) {
+    const which = () => { el("person-box").hidden = whom.value !== ""; };
+    whom.addEventListener("change", which);
+    which();
+    ringBtn.addEventListener("click", async () => {
+      if (now || ringing) return;
+      if (!whom.value && !personId) { say("Pick the person from the list first.", "bad"); person.focus(); return; }
+      if (whom.value && company.value.trim() && !companyId) { say("Pick the company from the list, or empty the box.", "bad"); company.focus(); return; }
+      ringBtn.disabled = true; result.hidden = true; talk.hidden = true;
+      say("Placing the call…", "busy");
+      try {
+        const call = await request(root.dataset.phoneUrl, { script_id: script.value, own_phone: whom.value, person_id: whom.value ? "" : personId, company_id: whom.value ? companyId : "" });
+        ringing = call;
+        ringBtn.hidden = true; ringStop.hidden = false; startBtn.disabled = true;
+        follow(call);
+      } catch (e) { say(e.message, "bad"); }
+      ringBtn.disabled = false;
+    });
+    ringStop.addEventListener("click", async () => {
+      if (!ringing) return;
+      try { await request(ringing.hangup_url, { stop: "1" }); say("Hanging up…", "busy"); } catch (e) { say(e.message, "bad"); }
+    });
+    let find = null;
+    person.addEventListener("input", () => {
+      personId = "";
+      clearTimeout(find);
+      const term = person.value.trim();
+      if (term.length < 2) { people.hidden = true; return; }
+      find = setTimeout(async () => {
+        let found = [];
+        try { found = (await request(root.dataset.peopleUrl + "?q=" + encodeURIComponent(term))).people; } catch (e) { return; }
+        if (person.value.trim() !== term) return;
+        people.textContent = "";
+        (found.length ? found : [null]).forEach(p => {
+          const li = document.createElement("li"), name = document.createElement("b"), sub = document.createElement("div");
+          if (!p) { li.className = "off small"; li.textContent = "No one with a phone number matches."; people.append(li); return; }
+          name.textContent = p.name;
+          sub.className = "small muted";
+          sub.textContent = p.phone + (p.company ? " · " + p.company : "") + (p.blocked ? " · do not contact" : "");
+          li.append(name, sub);
+          if (p.blocked) li.className = "off";
+          else {
+            const pick = () => { personId = String(p.id); person.value = p.name; people.hidden = true; };
+            li.tabIndex = 0;
+            li.addEventListener("click", pick);
+            li.addEventListener("keydown", e => { if (e.key === "Enter") pick(); });
+          }
+          people.append(li);
+        });
+        people.hidden = false;
+      }, 220);
+    });
+  }
 
   /* ---- choosing a company ---- */
   let lookup = null;

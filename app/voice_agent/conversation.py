@@ -1,8 +1,9 @@
 """One conversation: sound goes from the line to the model and back until somebody ends it.
 
-A line is the other side of the call. It has `receive()` (PCM bytes, a dict message, or None when they hung
-up), `play(pcm)`, `clear()` (drop speech that has not been heard yet) and `show(**event)`. The browser test is
-one (`app/caller.py`); a phone line can be added without touching this file.
+A line is the other side of the call. It has `rate` (samples a second of what it hears), `receive()` (PCM bytes, a
+dict message, or None when they hung up), `play(pcm)`, `clear()` (drop speech that has not been heard yet),
+`show(**event)` and `finish()` (wait until the last words were heard). There are two: the browser test
+(`app/caller.py`) and a phone (`phone.py`).
 """
 import asyncio
 import time
@@ -43,7 +44,7 @@ class Conversation:
             if got is None or (isinstance(got, dict) and got.get("type") == "hangup"):
                 return "hung_up"
             if isinstance(got, bytes):
-                await self.model.hear(got)
+                await self.model.hear(got, self.line.rate)
             elif got.get("type") == "delay" and isinstance(got.get("ms"), int) and len(self.delays) < MAX_DELAYS:
                 self.delays.append(min(max(got["ms"], 0), 60000))
 

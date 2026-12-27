@@ -3,7 +3,7 @@
 {% block title %}AI agent{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>AI agent</h1><div class="sub">Talk to the AI caller in your browser before it ever phones anyone. You play the customer.</div></div>
+  <div><h1>AI agent</h1><div class="sub">Try the AI caller in your browser, then let it phone you, and people who agreed to it.</div></div>
   <div class="page-actions"><a class="btn" href="{{ url_for('calls.index') }}">{{ icon('phone') }} Calls</a>
     <a class="btn btn-primary" href="{{ url_for('call_agent.script') }}">{{ icon('plus') }} New script</a></div>
 </div>
@@ -29,7 +29,7 @@
       {% if page.items %}
       <div class="table-wrap"><table class="tbl"><thead><tr><th>Script</th><th>Result</th><th>Reply wait</th><th>When</th></tr></thead><tbody>
         {% for c in page.items %}<tr>
-          <td><a class="primary" href="{{ url_for('call_agent.test', call_id=c.id) }}">{{ c.script.name if c.script else 'Deleted script' }}</a><div class="sub">{% if c.call %}Phone call by Claude to {{ c.call.person.display_name if c.call.person else c.call.to_number }}{% else %}Test{{ ' as ' ~ c.company.name if c.company }}{% endif %}</div></td>
+          <td><a class="primary" href="{{ url_for('call_agent.test', call_id=c.id) }}">{{ c.script.name if c.script else 'Deleted script' }}</a><div class="sub">{% if c.call %}Phone call by {{ 'Claude' if c.by_claude else 'the agent' }} to {{ c.call.person.display_name if c.call.person else c.call.to_number }}{% else %}Test{{ ' as ' ~ c.company.name if c.company }}{% endif %}</div></td>
           <td class="small">{% if c.status in ('waiting', 'live') %}<span class="pill nodot info">In progress</span>{% else %}<span class="pill nodot {{ 'bad' if c.status == 'failed' else 'good' }}">{{ outcomes.get(c.outcome, 'Failed' if c.status == 'failed' else 'Finished') }}</span>{% endif %}
             {% if c.summary or c.error %}<div class="sub">{{ (c.summary or c.error)|truncate(110) }}</div>{% endif %}</td>
           <td class="nowrap small">{% if c.reply_ms is not none %}{{ '%.1f'|format(c.reply_ms / 1000) }} s{% else %}-{% endif %}</td>
@@ -40,9 +40,9 @@
     </div>
   </div>
 
-  <div class="card card-pad dialler" id="agent" data-start-url="{{ url_for('call_agent.start') }}" data-companies-url="{{ url_for('call_agent.companies') }}"
+  <div class="card card-pad dialler" id="agent" data-phone-url="{{ url_for('call_agent.phone') }}" data-people-url="{{ url_for('calls.people') }}" data-start-url="{{ url_for('call_agent.start') }}" data-companies-url="{{ url_for('call_agent.companies') }}"
        data-ws-url="{{ ws_url }}" data-ws-port="{{ ws_port }}" data-mic-url="{{ url_for('static', filename='agent-mic.js') }}?v=1">
-    <div class="section-title"><h2>{{ icon('chat') }} Test the agent</h2></div>
+    <div class="section-title"><h2>{{ icon('chat') }} Try the agent</h2></div>
     <div class="stack" data-el="setup">
       <label class="field"><span class="lbl">Script</span><select data-el="script" {{ 'disabled' if not scripts }}>
         {% for s in scripts %}<option value="{{ s.id }}" {{ 'selected' if s.id == script_id }}>{{ s.name }}</option>{% else %}<option>Write a script first</option>{% endfor %}</select></label>
@@ -59,8 +59,24 @@
     </div>
     <div class="agent-talk" data-el="talk" hidden></div>
     <p class="small mt1" data-el="result" hidden><a href="#">See the whole conversation</a></p>
-    <p class="small muted mt2">Nobody is phoned and nothing is sent or changed: when the agent would send a report or book a callback, it is only written down here. Use a headset. The sound goes to Google ({{ model }}); only the text is kept. The company's email address is sent along. On Google's free tier they may read and reuse all of this, so do not mention private details.</p>
+    {% if ready and scripts %}
+    <div class="agent-phone mt2" data-el="phone">
+      <div class="section-title"><h2>{{ icon('phone') }} Let it phone</h2></div>
+      {% if not voice_ready %}<p class="small muted">Phone calls are not set up yet: see <a href="{{ url_for('workspace.integrations') }}">Integrations</a>.</p>
+      {% else %}
+      <label class="field"><span class="lbl">Whom</span><select data-el="whom">
+        {% for n in own_phones %}<option value="{{ n }}">Your phone {{ n }}</option>{% endfor %}
+        <option value="">A person who agreed to calls</option></select></label>
+      <div data-el="person-box" hidden><input type="text" data-el="person" placeholder="Type a person's name" autocomplete="off" aria-label="Person to phone">
+        <ul class="dial-people list-plain" data-el="people" hidden></ul></div>
+      <div class="row dial-actions mt1"><button type="button" class="btn grow" data-el="ring">{{ icon('phone') }} Phone now</button>
+        <button type="button" class="btn btn-solid-danger grow" data-el="ring-stop" hidden>Hang up</button></div>
+      <p class="small muted mt1">A real call through Twilio, with the script above. On your own phone it is a rehearsal and you play the company chosen above{% if not own_phones %} (add your phone under <a href="{{ url_for('calls.index') }}">Calls</a>, <i>When someone calls</i>){% endif %}. People need permission for phone calls on their page and are called Monday to Friday, {{ hours[0] }}:00 to {{ hours[1] }}:00 their time. What the agent promises them becomes a task for you.</p>
+      {% endif %}
+    </div>
+    {% endif %}
+    <p class="small muted mt2"><b>Start talking</b> phones nobody and sends or changes nothing: when the agent would send a report or book a callback, it is only written down here. Use a headset. The sound goes to Google ({{ model }}); only the text is kept. The company's email address is sent along. On Google's free tier they may read and reuse all of this, so do not mention private details.</p>
   </div>
 </div>
 {% endblock %}
-{% block scripts %}{% if ready and scripts %}<script src="{{ url_for('static', filename='agent.js') }}?v=2"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if ready and scripts %}<script src="{{ url_for('static', filename='agent.js') }}?v=3"></script>{% endif %}{% endblock %}

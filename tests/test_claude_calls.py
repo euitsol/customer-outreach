@@ -38,7 +38,7 @@ def twilio(monkeypatch):
                 return {"sid": f"CAai{Fake.n}"}
             if self.ended:
                 raise voice.VoiceError("Twilio: Call is not in-progress.", code=21220)
-            self.said.append(data["Twiml"])
+            self.said.append(data.get("Twiml") or {"completed": "hung up"}[data["Status"]])
             return {}
     fake = Fake()
     fake.placed, fake.said = [], []
@@ -245,6 +245,14 @@ def test_answering_machine_is_hung_up_but_a_talking_person_is_not(db, script, tw
     ai(human.id, "/machine", CallSid="x", AnsweredBy="machine_start")
     db.expire_all()
     assert human.turn == "agent"
+
+
+def test_ending_while_it_still_rings_stops_the_ringing(db, script, mcp, twilio):
+    row = claude_calls.start(db, script, own_phone=OWN)
+    db.commit()
+    mcp("end_ai_call", ai_call_id=row.id, outcome="other", summary="Changed my mind.", goodbye="Bye")
+    db.expire_all()
+    assert twilio.said == ["hung up"] and row.turn == "over" and row.transcript == []
 
 
 def test_three_silences_end_the_call(db, script, twilio):

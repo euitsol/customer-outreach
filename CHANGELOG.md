@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The AI agent can phone**: *Calls > AI agent > Let it phone* rings your own phone (a rehearsal) or a person who agreed to
+  phone calls, with the same voice and script as the browser test. Promised reports and callbacks become tasks, and
+  "don't call again" is recorded. Uses the existing `/agent-audio` address; no new setting or migration.
 - AI agent and calls by Claude: the agent knows the email address in the CRM and asks whether it is still right, instead
   of asking for it. With `own_phone`, `start_ai_call` takes a `company_id`: you play that customer.
 - **Claude can make phone calls (MCP)**: `start_ai_call`, `ai_call_turn` and `end_ai_call` ring a number through Twilio and

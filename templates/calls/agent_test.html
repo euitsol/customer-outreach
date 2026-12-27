@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-head">
   <div><h1>{{ call.script.name if call.script else 'Deleted script' }}</h1>
-    <div class="sub">{{ 'Phone call by Claude' if call.call_id else 'Test conversation' }}, {{ call.created_at|dt }}{% if call.user %} by {{ call.user.label }}{% endif %}</div></div>
+    <div class="sub">{{ ('Phone call by Claude' if call.by_claude else 'Phone call by the agent') if call.call_id else 'Test conversation' }}, {{ call.created_at|dt }}{% if call.user %} by {{ call.user.label }}{% endif %}</div></div>
   <div class="page-actions"><a class="btn" href="{{ url_for('call_agent.index', script_id=call.script_id) }}">Back</a>
     {% if call.script %}<a class="btn" href="{{ url_for('call_agent.script', script_id=call.script_id) }}">Edit script</a>{% endif %}</div>
 </div>
@@ -21,11 +21,11 @@
       {% if call.call %}<dt>Called</dt><dd>{% if call.call.person %}<a href="{{ url_for('people.detail', person_id=call.call.person_id) }}">{{ call.call.person.display_name }}</a>, {% endif %}{{ call.call.to_number }}</dd>{% endif %}
       <dt>Company</dt><dd>{% if call.company %}<a href="{{ url_for('companies.detail', company_id=call.company_id) }}">{{ call.company.name }}</a>{% else %}None{% endif %}</dd>
       <dt>Length</dt><dd>{% if call.seconds is not none %}{{ call.seconds // 60 }}:{{ '%02d'|format(call.seconds % 60) }}{% else %}-{% endif %}</dd>
-      {% if not call.call_id %}<dt>Reply wait</dt><dd>{% if call.reply_ms is not none %}{{ '%.1f'|format(call.reply_ms / 1000) }} s (typical){% else %}-{% endif %}</dd>{% endif %}
+      {% if not call.by_claude %}<dt>Reply wait</dt><dd>{% if call.reply_ms is not none %}{{ '%.1f'|format(call.reply_ms / 1000) }} s (typical){% else %}-{% endif %}</dd>{% endif %}
     </dl>
     {% if call.summary %}<p class="small mt1">{{ call.summary }}</p>{% endif %}
-    {% if call.actions %}<h3 class="mt2">On a real call it</h3><ul class="small" style="padding-left:18px">{% for a in call.actions %}<li>{{ a.text }}</li>{% endfor %}</ul>
-    <p class="small muted">Nothing was sent or changed: this was a test.</p>{% endif %}
+    {% if call.actions %}<h3 class="mt2">What it did</h3><ul class="small" style="padding-left:18px">{% for a in call.actions %}<li>{{ a.text }}</li>{% endfor %}</ul>
+    {% if 'Would ' in call.actions|map(attribute='text')|join(' ') %}<p class="small muted">Nothing was sent or changed: this was a test.</p>{% endif %}{% endif %}
   </div>
 </div>
 {% endblock %}

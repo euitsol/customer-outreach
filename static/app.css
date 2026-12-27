@@ -510,3 +510,4 @@ details.fold[open] > summary { margin-bottom: 8px; }
 .said.agent { margin-right: 24px; }
 .said.action { background: var(--good-soft); color: var(--good); border-color: transparent; }
 .agent-brief { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; margin-top: 8px; }
+.agent-phone { border-top: 1px solid var(--border); padding-top: 14px; }

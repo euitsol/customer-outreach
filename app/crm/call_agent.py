@@ -1,8 +1,8 @@
 """The AI calling agent: scripts, the brief it gets before a conversation, its tools, and the test log.
 
 In a test a panel user talks to the agent in the browser. Nobody is phoned, and what the agent decides to do
-(send a report, book a callback...) is written down, never carried out. Real phone calls, with Claude talking, are
-in `claude_calls.py`.
+(send a report, book a callback...) is written down, never carried out. Real phone calls are in `agent_phone.py`
+(this agent) and `claude_calls.py` (Claude talks).
 """
 import hashlib
 import hmac
@@ -168,7 +168,7 @@ def _known_section(email):
             "- You have their phone number: you are calling it. Do not ask for it.")
 
 
-def build_brief(session, script, company=None, claude=False, person=None):
+def build_brief(session, script, company=None, claude=False, person=None, phone=False):
     """The agent's instructions for one conversation. The honesty and opt-out rules are always in it, whatever
     the script says. No person's name: imported ones are often wrong, so the agent asks who it is talking to."""
     language = dict(LANGUAGES).get(script.language, script.language)
@@ -196,6 +196,14 @@ def build_brief(session, script, company=None, claude=False, person=None):
             sections.append(f"# {title}\n{text}")
     sections.append(f"# What we already know about them\n{_known_section(email_on_file(session, person, company))}")
     sections.append(f"# Their website\n{_website_section(session, company)}")
+    if phone:
+        sections.append(
+            "# On the phone\n"
+            "- If you hear a recorded greeting, a menu or a beep, it is an answering machine: leave no message and call "
+            "end_call with the outcome voicemail.\n"
+            "- You cannot send anything yourself. When they want the report, use send_report and say that our team will "
+            "email it to them. For a callback, say that a colleague will call.\n"
+            "- The line can be bad: ask again when something makes no sense.")
     sections.append(
         f"# Ending\nWhen the goal is reached or they want to go: {how['end']}")
     return "\n\n".join(sections)
@@ -207,7 +215,7 @@ OUTCOMES = {"interested": "Interested", "callback": "Callback agreed", "not_inte
             "wrong_person": "Wrong person", "do_not_call": "Asked not to be called", "other": "Other",
             "no_answer": "No answer", "voicemail": "Answering machine", "they_hung_up": "They hung up",
             "hung_up": "You hung up", "time_limit": "Time limit reached", "error": "Stopped by an error"}
-AGENT_OUTCOMES = ["interested", "callback", "not_interested", "wrong_person", "do_not_call", "other"]
+AGENT_OUTCOMES = ["interested", "callback", "not_interested", "wrong_person", "do_not_call", "voicemail", "other"]
 
 
 def _tool(name, description, required=(), **properties):
@@ -252,7 +260,7 @@ def rehearse_action(name, args):
 
 # ---------------------------------------------------------------------- test conversations
 
-def _hash(ticket):
+def hash_ticket(ticket):
     return hashlib.sha256((ticket or "").encode()).hexdigest()
 
 
@@ -263,7 +271,7 @@ def start_test(session, script, company=None, user=None, actor=None):
         raise ValueError("The AI agent is not set up yet: GEMINI_API_KEY is missing.")
     ticket = secrets.token_urlsafe(32)
     call = AgentCall(script_id=script.id, company_id=company.id if company is not None else None,
-                     user_id=user.id if user is not None else None, status="waiting", ticket_hash=_hash(ticket),
+                     user_id=user.id if user is not None else None, status="waiting", ticket_hash=hash_ticket(ticket),
                      brief=build_brief(session, script, company), voice=script.voice, language=script.language,
                      max_minutes=script.max_minutes, transcript=[], actions=[])
     session.add(call)
@@ -280,7 +288,7 @@ def join(session, call_id, ticket, now=None):
         call = session.get(AgentCall, int(call_id))
     except (TypeError, ValueError):
         return None
-    if call is None or not hmac.compare_digest(call.ticket_hash, _hash(str(ticket or ""))) \
+    if call is None or not hmac.compare_digest(call.ticket_hash, hash_ticket(str(ticket or ""))) \
             or now - call.created_at > JOIN_WITHIN:
         return None
     won = session.execute(update(AgentCall).where(AgentCall.id == call.id, AgentCall.status == "waiting")

@@ -229,6 +229,10 @@ open while you talk: leaving it ends the call.
 browser. Pick a company and it knows the confirmed problems of that website. It is a test only: nobody is phoned, and
 sending the report or booking a callback is only written down. Each test keeps the text, the result and the reply time.
 
+**Calls by the AI agent.** On the same page, *Let it phone* rings your own phone (a rehearsal) or a person whose permission
+for phone calls is recorded (person page > *Consent* > *Phone calls* > *grant*), in working hours. When the agent promises
+the report or a callback you get a task.
+
 **Calls by Claude.** Connected to the CRM, Claude can phone somebody and talk with them using one of your scripts: your
 own phones at any time, or people who agreed to calls (person page > *Consent* > *Phone calls* > *grant*) in working
 hours. What was said is under *Calls > AI agent*. There is a pause of some seconds before each of Claude's answers.

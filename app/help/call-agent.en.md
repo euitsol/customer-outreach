@@ -4,7 +4,7 @@ Write what the AI caller should talk about, then try it out by talking to it in 
 
 ## What it is for
 
-The AI agent holds a spoken conversation about a topic you choose. On this page you **test** it: you play the customer. A test does not phone anyone, and does not send or change anything. Real calls are made through Claude, see below.
+The AI agent holds a spoken conversation about a topic you choose. First you **test** it in the browser: you play the customer, nobody is phoned and nothing is sent or changed. Then it can **phone** you, and people who agreed to it.
 
 ## Write a script
 
@@ -35,6 +35,20 @@ While you talk you see the words, and how long its last reply took.
 
 **See the whole conversation** opens the text, the result, the agent's own summary and what it would have done on a real call, such as sending the report. **What the agent was told** shows its full instructions, which helps when it says something you did not expect. Change the script and try again.
 
+## Let it phone
+
+1. Choose the **script**, as for a test.
+2. Under **Let it phone**, choose **your phone** or **a person who agreed to calls**. Your phones are the ones listed under [Calls](/help/calls), *When someone calls*.
+3. Press **Phone now**. The page shows whether it rings, is answered or is over. **Hang up** stops the call.
+4. **See the whole conversation** opens what was said once the call is over.
+
+* **On your own phone** it is a rehearsal: you play the company you chose, and nothing is sent or changed.
+* **People** need permission for phone calls: open the person, **Consent**, **Phone calls**, **grant**. They are only called Monday to Friday from 9:00 to 18:00 where they are.
+* The agent does not send anything itself. When it promises the website report or a callback, you get a **task** with high priority. Please do it soon: the person expects it.
+* Someone who asks not to be called again is not called any more.
+* An answering machine gets no message.
+* One AI call at a time. These calls are real and cost money at Twilio and Google.
+
 ## Phone calls by Claude
 
 When Claude is connected to the CRM ([API keys](/help/api-keys)), it can phone somebody and do the talking itself, using one of your scripts. Ask for example: "Call my phone with the website review script."
@@ -54,4 +68,5 @@ When Claude is connected to the CRM ([API keys](/help/api-keys)), it can phone s
 * On Google's free tier, Google may read and reuse what is said. The email address of the company you choose is sent along too. Do not mention private details in a test.
 * The free tier allows only a few conversations a day. When it is used up, the page says so; try again the next day.
 * **Reply wait** is how long you waited after you stopped talking. It is measured in your browser, so background noise makes it less exact.
+* If a call was answered but the agent was not heard, the conversation page says so: ask whoever runs the server to check the caller service.
 * If the page says the agent is not set up yet or cannot be reached, ask whoever runs the server.

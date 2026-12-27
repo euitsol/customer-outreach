@@ -42,7 +42,7 @@ advisory lock, so exactly one container migrates) and default rows.
 | `GEMINI_API_KEY` | for the AI agent | Google AI Studio key; empty = the AI agent page only lets you write scripts |
 | `GEMINI_LIVE_MODEL` | no | Default `gemini-live-1` |
 | `CALL_AGENT_MAX_SESSIONS` | no | Test conversations at the same time (default 3) |
-| `CLAUDE_CALLS_PER_DAY` | no | Phone calls Claude may place in 24 hours through MCP (default 20) |
+| `CLAUDE_CALLS_PER_DAY` | no | Phone calls an AI may place in 24 hours, the agent and Claude together (default 20) |
 | `CALL_AGENT_WS_URL` | no | WebSocket address for browsers when it is not `wss://<panel host>/agent-audio` |
 | `MCP_HOST`, `MCP_PORT` | no | MCP bind address (`0.0.0.0:8092` inside the container) |
 | `MCP_ALLOWED_HOSTS` | no | Comma separated Host values for DNS-rebinding protection |
@@ -185,7 +185,9 @@ Each call is billed by Twilio as a browser leg plus a phone leg.
 
 ## AI calling agent (`caller` container)
 
-People test the agent under *Calls > AI agent* by talking to it in the browser. It uses no Twilio and phones nobody.
+People test the agent under *Calls > AI agent* by talking to it in the browser, without Twilio. From the same page it can
+phone: Twilio rings, and streams the sound to `/agent-audio`, so the rule below is needed for both. Calls also need the
+Twilio settings of the Calls page.
 
 1. Get a key at [Google AI Studio](https://aistudio.google.com) and put it in `.env` as `GEMINI_API_KEY`. Recreate
    the containers: `docker compose up -d --build`.
@@ -215,6 +217,11 @@ People test the agent under *Calls > AI agent* by talking to it in the browser. 
 Google's free tier has low daily limits and lets Google use what is said, and its terms do not allow it for users in the
 EEA, UK or Switzerland. Turn on billing for the Google project before customers ever talk to the agent.
 "Could not reach the AI agent service" on the page means the proxy rule is missing or the container is down.
+
+A phone call logs `ai agent call <id>: ended (first word after 0.9 s)`: how long the person waited after picking up. When a
+conversation says that the call was answered but its sound did not arrive, Twilio could not open
+`wss://<TRACK_BASE_URL host>/agent-audio` (Twilio Console > Monitor > Errors has the reason). Twilio bills the call and Media
+Streams per minute, Google the conversation. `CLAUDE_CALLS_PER_DAY` counts these calls too.
 
 ### Phone calls by Claude (MCP)
 
