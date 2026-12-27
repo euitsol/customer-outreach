@@ -64,6 +64,7 @@ GEMINI_LIVE_MODEL = os.environ.get("GEMINI_LIVE_MODEL", "") or "gemini-live-1"
 CALL_AGENT_PORT = int(os.environ.get("CALL_AGENT_PORT") or 8093)
 CALL_AGENT_WS_URL = os.environ.get("CALL_AGENT_WS_URL", "")                  # empty: worked out from the panel's address
 CALL_AGENT_MAX_SESSIONS = int(os.environ.get("CALL_AGENT_MAX_SESSIONS") or 3)   # conversations at the same time
+CLAUDE_CALLS_PER_DAY = int(os.environ.get("CLAUDE_CALLS_PER_DAY") or 20)     # phone calls Claude may place per day (MCP)
 
 # --- MCP server (Claude). The HTTP transport requires an API key created in Settings > API keys.
 MCP_HOST = os.environ.get("MCP_HOST", "0.0.0.0")

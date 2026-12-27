@@ -352,7 +352,7 @@ def consent(person_id):
     sess = db()
     p = get_or_404(Person, person_id)
     channel, status = request.form.get("channel"), request.form.get("status")
-    if channel not in ("email", "whatsapp", "sms") or status not in ("granted", "revoked"):
+    if channel not in ("email", "whatsapp", "sms", "phone") or status not in ("granted", "revoked"):
         abort(400)
     people_svc.set_consent(sess, p, channel, status, (request.form.get("source") or "Set in panel").strip(), actor())
     if channel == "email" and status == "revoked":

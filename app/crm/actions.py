@@ -23,7 +23,7 @@ from app.crm import (
     scheduled as scheduled_svc, serialize as ser,
 )
 from app.models import (
-    Activity, Campaign, Company, Conversation, ConversationMessage, Deal, Enrollment, Mailbox, Person, Pipeline,
+    Activity, CallScript, Campaign, Company, Conversation, ConversationMessage, Deal, Enrollment, Mailbox, Person, Pipeline,
     PipelineStage, ScheduledEmail, Tag, Task, person_tags,
 )
 from app.queries import campaign_summaries, engagement_stats, stage_stats, status_counts
@@ -960,6 +960,71 @@ def get_inbox_test(session, test_id, wait_seconds=25):
             return out
         session.rollback()                    # don't hold a database transaction while waiting
         time.sleep(5)
+
+
+# ---------------------------------------------------------------------- phone calls on which Claude talks
+
+def _script_view(s):
+    return {"id": s.id, "name": s.name, "caller_company": s.caller_company, "goal": s.goal, "opening": s.opening,
+            "talking_points": s.talking_points, "questions": s.questions, "objections": s.objections,
+            "never_say": s.never_say, "language": s.language, "max_minutes": s.max_minutes}
+
+
+def list_call_scripts(session):
+    from app.crm import claude_calls
+    rows = session.query(CallScript).order_by(CallScript.name).all()
+    return {"scripts": [_script_view(s) for s in rows], "own_phones": claude_calls.own_phones(session)}
+
+
+def save_call_script(session, actor, script_id=None, **fields):
+    """Create a script, or change the given fields of one."""
+    from app.crm import call_agent
+    script = _get(session, CallScript, script_id, "Call script") if script_id else None
+    names = (*call_agent.TEXT_FIELDS, "voice", "language", "max_minutes")
+    data = {k: getattr(script, k) for k in names} if script is not None else {}
+    data.update({k: v for k, v in fields.items() if v is not None})
+    return _script_view(call_agent.save_script(session, data, script=script, actor=actor))
+
+
+def _ai_call(fn, *args, **kwargs):
+    from app.crm import claude_calls
+    try:
+        return getattr(claude_calls, fn)(*args, **kwargs)
+    except claude_calls.NotFound as e:
+        raise NotFound(str(e)) from None
+
+
+def start_ai_call(session, actor, script_id, person_id=None, own_phone=None, opening=None):
+    """Ring somebody and let Claude talk. What to say and what never to say comes back as `brief`."""
+    script = _get(session, CallScript, script_id, "Call script")
+    person = _get(session, Person, person_id, "Person") if person_id else None
+    row = _ai_call("start", session, script, person=person, own_phone=own_phone, opening=opening, actor=actor)
+    return {"ai_call_id": row.id, "state": "ringing", "calling": row.call.to_number, "max_minutes": row.max_minutes,
+            "already_said": row.transcript[0]["text"], "brief": row.brief,
+            "next": "Call ai_call_turn without `say` now: it waits until they pick up and answer the opening."}
+
+
+def say_on_ai_call(session, actor, ai_call_id, text):
+    from app.crm import claude_calls
+    return claude_calls.state(_ai_call("say", session, ai_call_id, text))
+
+
+def wait_on_ai_call(session, actor, ai_call_id, wait_seconds=20):
+    """Until it is Claude's turn or the call is over; at most 25 seconds, then the caller asks again."""
+    from app.crm import claude_calls
+    until = time.monotonic() + min(max(int(wait_seconds or 0), 0), 25)
+    while True:
+        row = _ai_call("_get", session, ai_call_id)
+        if row.turn in ("agent", "over") or time.monotonic() >= until:
+            return claude_calls.state(row)
+        session.rollback()                    # end the read, so the next one sees what Twilio reported
+        time.sleep(0.3)
+
+
+def end_ai_call(session, actor, ai_call_id, outcome, summary, goodbye=None):
+    row = _ai_call("end", session, ai_call_id, goodbye, outcome, summary, actor=actor)
+    return {"ai_call_id": row.id, "state": "over", "outcome": row.outcome, "summary": row.summary,
+            "person_id": row.call.person_id, "transcript": list(row.transcript)}
 
 
 # ---------------------------------------------------------------------- WhatsApp templates (Twilio)

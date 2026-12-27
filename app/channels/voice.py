@@ -15,6 +15,8 @@ import json
 import time
 from xml.sax.saxutils import escape, quoteattr
 
+import httpx
+
 from app import config
 from app.channels.whatsapp import verify_signature  # noqa: F401  (same signing scheme for every Twilio webhook)
 
@@ -88,3 +90,86 @@ def reject_twiml(reason):
 
 
 EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response/>'
+
+
+# ---------------------------------------------------------------------- calls the server places itself (Claude talks)
+
+API = "https://api.twilio.com/2010-04-01"
+AI_PATH = "/webhooks/twilio/voice/ai"        # + /<agent_calls id>, /heard, /machine
+RING_SECONDS = 30
+# (language, sounds like a man) -> Twilio's name for a natural voice
+SPEAKERS = {("en-GB", False): "Polly.Amy-Neural", ("en-GB", True): "Polly.Brian-Neural",
+            ("en-US", False): "Polly.Danielle-Neural", ("en-US", True): "Polly.Stephen-Neural"}
+
+
+class VoiceError(Exception):
+    """Twilio refused or could not be reached; the text can be shown to the user."""
+
+    def __init__(self, message, code=None):
+        super().__init__(message)
+        self.code = code
+
+
+def _calls_api(path, data):
+    url = f"{API}/Accounts/{config.TWILIO_ACCOUNT_SID}/Calls{path}.json"
+    try:
+        with httpx.Client(timeout=15) as client:
+            resp = client.post(url, data=data, auth=(config.TWILIO_ACCOUNT_SID, config.TWILIO_AUTH_TOKEN))
+    except httpx.HTTPError as e:
+        raise VoiceError(f"Could not reach Twilio: {e}") from None
+    try:
+        body = resp.json()
+    except ValueError:
+        body = {}
+    if resp.status_code >= 400:
+        raise VoiceError(f"Twilio: {body.get('message') or f'HTTP {resp.status_code}'}", code=body.get("code"))
+    return body
+
+
+def place_call(number, conversation_id, max_seconds):
+    """Ring `number`; when it is answered Twilio asks AI_PATH/<conversation_id> what to say. Returns the CallSid.
+    An answering machine is recognised in the background, so a person is greeted at once."""
+    ours = f"{config.TRACK_BASE_URL}{AI_PATH}/{int(conversation_id)}"
+    body = _calls_api("", {
+        "To": number, "From": config.TWILIO_VOICE_FROM, "Url": ours, "Method": "POST", "Timeout": str(RING_SECONDS),
+        "TimeLimit": str(int(max_seconds)), "StatusCallback": config.TRACK_BASE_URL + STATUS_PATH,
+        "StatusCallbackEvent": ["initiated", "ringing", "answered", "completed"],
+        "MachineDetection": "Enable", "AsyncAmd": "true", "AsyncAmdStatusCallback": ours + "/machine",
+        # businesses answer with a longer greeting than people at home: don't mistake it for a machine
+        "MachineDetectionSpeechThreshold": "3500"})
+    if not body.get("sid"):
+        raise VoiceError("Twilio gave an unexpected answer.")
+    return body["sid"]
+
+
+def change_call(call_sid, twiml):
+    """Replace what a running call is doing."""
+    _calls_api(f"/{call_sid}", {"Twiml": twiml})
+
+
+def _say(text, language, man=False):
+    voice = SPEAKERS.get((language, man), SPEAKERS[("en-GB", man)])
+    return f'<Say voice="{voice}" language={quoteattr(language)}>{escape(text)}</Say>'
+
+
+def _document(content):
+    return f'<?xml version="1.0" encoding="UTF-8"?><Response>{content}</Response>'
+
+
+def say_and_listen(text, conversation_id, language, man=False):
+    """Speak, then write down what they answer (they may interrupt). Their words, or an empty text after 8 seconds
+    of silence, go to AI_PATH/<id>/heard."""
+    heard = quoteattr(f"{config.TRACK_BASE_URL}{AI_PATH}/{int(conversation_id)}/heard")
+    return _document(f'<Gather input="speech" action={heard} method="POST" language={quoteattr(language)} timeout="8" '
+                     f'speechTimeout="1" actionOnEmptyResult="true">{_say(text, language, man)}</Gather>')
+
+
+def hold(language, man=False):
+    """While Claude thinks of an answer. If none comes, apologise and hang up instead of leaving them in silence."""
+    return _document('<Pause length="7"/>' + _say("One moment, please.", language, man) + '<Pause length="20"/>'
+                     + _say("Sorry, I have a technical problem and have to end this call. Goodbye.", language, man)
+                     + "<Hangup/>")
+
+
+def say_goodbye(text, language, man=False):
+    return _document((_say(text, language, man) if text else "") + "<Hangup/>")

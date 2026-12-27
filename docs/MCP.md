@@ -14,7 +14,7 @@ deals and tasks, enroll people in campaigns, read the inbox and - with your perm
 |---|---|
 | `read` | search and view people, companies, deals, tasks, campaigns, conversations |
 | `write` | create / update people, companies, deals, tasks; log notes; merge people; enroll in campaigns |
-| `send` | email people now or at a set time, WhatsApp people, start / pause / archive campaigns, change a running campaign (things that reach real people) |
+| `send` | email people now or at a set time, WhatsApp people, phone people, start / pause / archive campaigns, change a running campaign (things that reach real people) |
 
 Start with `read` + `write`. Add `send` only to a key you want Claude to send messages with. The key is
 shown **once**; copy it. Keys can expire and be revoked; *Last used* shows activity.
@@ -89,6 +89,11 @@ The server must be reachable over HTTPS.
 | `list_scheduled_emails` | read | What is waiting, sent, skipped, failed or cancelled |
 | `update_scheduled_email` | **send** | Change the time, text or conditions of an email that is still waiting |
 | `cancel_scheduled_email` | write | Cancel one that is still waiting |
+| `list_call_scripts` | read | Call scripts, and the team's own phones that may always be rung |
+| `save_call_script` | write | Create or change a call script |
+| `start_ai_call` | **send** | Ring somebody; Claude then talks. Returns the instructions for the call |
+| `ai_call_turn` | **send** | Say something on the call and wait for the answer |
+| `end_ai_call` | **send** | Say goodbye, hang up, store outcome and summary |
 | `check_deliverability` | read | Spam check of a campaign stage, a scheduled email or any subject + body: sending domain (SPF, DKIM, DMARC, bounces) and content. Sends nothing |
 | `send_inbox_test` | **send** | Send the same email to your own mailboxes (never to clients) to see where it lands |
 | `get_inbox_test` | read | Per mailbox: inbox, a Gmail tab, spam, still on its way or not arrived, with the receiver's SPF / DKIM / DMARC results |
@@ -121,6 +126,23 @@ Any email body (`send_message`, `schedule_email`, campaign stages, templates) th
   Outbox.
 * Merge fields work in campaigns only. One-to-one emails need the final text; `{{...}}` is refused when scheduling.
 * Times are UTC, or carry an offset (`2026-11-03T15:30+06:00`). Results repeat the time in the CRM's timezone.
+
+### Phone calls
+
+Claude can hold a phone call: the server rings the number through Twilio, Twilio speaks Claude's sentences and writes
+down the answers. "Call my phone with the website review script and pretend I am the owner of Acme Bakery."
+
+* **Allow the tools first.** Claude's app may ask you to approve every tool use. During a call that leaves the person in
+  silence, so set `ai_call_turn` and `end_ai_call` to *always allow*. The key needs `send`.
+* **Who can be called**: your own phones (*Calls > When someone calls*) at any time, and people whose permission for
+  phone calls is recorded (person page > Consent > Phone calls > grant), Monday to Friday 9:00 to 18:00 where they are.
+  Claude cannot record that permission itself. Do-not-contact rules apply as everywhere.
+* One call at a time, `CLAUDE_CALLS_PER_DAY` in 24 hours. Every call opens with "Hello, this is an AI assistant calling
+  for ...", which Claude cannot change.
+* **Expect pauses.** Claude thinks for some seconds before each answer. After about 7 seconds the person hears "One
+  moment, please."; after about 27 the call ends with an apology. Keep the chat open until the call is over.
+* An answering machine is hung up without a message. The conversation is under *Calls > AI agent* and the summary in the
+  call log. The sound is not recorded.
 
 ### Deliverability
 

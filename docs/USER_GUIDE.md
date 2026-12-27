@@ -229,6 +229,10 @@ open while you talk: leaving it ends the call.
 browser. Pick a company and it knows the confirmed problems of that website. It is a test only: nobody is phoned, and
 sending the report or booking a callback is only written down. Each test keeps the text, the result and the reply time.
 
+**Calls by Claude.** Connected to the CRM, Claude can phone somebody and talk with them using one of your scripts: your
+own phones at any time, or people who agreed to calls (person page > *Consent* > *Phone calls* > *grant*) in working
+hours. What was said is under *Calls > AI agent*. There is a pause of some seconds before each of Claude's answers.
+
 **Incoming calls.** When someone calls your Twilio number, a card with **Answer** and **Decline** appears at the
 top right of whatever page of the panel is open, and the phones you listed ring at the same time; whoever answers
 first gets the caller. Set this up at the bottom of the Calls page under *When someone calls*: keep *Ring in the

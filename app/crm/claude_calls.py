@@ -1,0 +1,261 @@
+"""Phone calls on which Claude does the talking, over MCP.
+
+The server rings the number through Twilio; Twilio speaks Claude's words and writes down the answers. The two sides
+meet in one `agent_calls` row: `turn` is dialling (ringing), person (we spoke, they may answer), agent (they spoke,
+Claude's move) or over. Twilio's webhooks change it on one side, the MCP tools on the other.
+
+Who may be called is decided here, on top of the do-not-contact rules in `calls.start`: a synthetic voice may
+not cold-call everybody. Only our own phones and people who agreed to phone calls are rung.
+"""
+from datetime import timedelta
+from zoneinfo import ZoneInfo
+
+import phonenumbers
+from phonenumbers import timezone as number_timezone
+from sqlalchemy import func
+
+from app import config, settings as app_settings
+from app.channels import voice
+from app.clock import utcnow
+from app.crm import audit, call_agent, calls, normalize, people as people_svc
+from app.crm.calls import CallBlocked
+from app.models import AgentCall, Person
+
+HOURS = (9, 18)                          # local time where the phone is, Monday to Friday
+STUCK_AFTER = timedelta(minutes=15)      # longer than any call: its last update never arrived
+MAX_SILENCES = 3
+SILENCE = "(silence)"
+MAX_SAY = 800                            # characters in one turn: about 50 seconds of speech
+_ENDED = {21220}                         # Twilio: the call is not in progress
+
+
+class NotFound(LookupError):
+    pass
+
+
+def _get(session, conversation_id, lock=False):
+    q = session.query(AgentCall).filter(AgentCall.id == conversation_id, AgentCall.call_id.isnot(None))
+    row = (q.with_for_update() if lock else q).first()
+    if row is None:
+        raise NotFound(f"AI call {conversation_id} not found.")
+    return row
+
+
+def _man(row):
+    return row.voice == "Puck"
+
+
+def _add(row, who, text):
+    row.transcript = [*(row.transcript or []), {"who": who, "text": text}]
+
+
+# ---------------------------------------------------------------------- who may be called
+
+def own_phones(session):
+    """The team's phones (Calls > When someone calls): Claude may always ring these, to try a script."""
+    return calls.forward_numbers(app_settings.load(session)["voice_forward_numbers"])[0]
+
+
+def local_times(number, now):
+    """What time it can be where this phone is (a big country has several time zones)."""
+    zones = [z for z in number_timezone.time_zones_for_number(phonenumbers.parse(number)) if "/" in z and z != "Etc/Unknown"]
+    return [now.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo(z)) for z in zones]
+
+
+def check_allowed(session, person, number, now=None):
+    """Raise CallBlocked with the reason when an AI may not ring this number."""
+    now = now or utcnow()
+    if number not in own_phones(session):
+        if person is None or people_svc.consent_status(session, person, "phone") != "granted":
+            raise CallBlocked(
+                "An AI may only phone people who agreed to it. Record their permission on the person's page (Consent > "
+                "Phone calls > grant), or try the call on one of your own phones (Calls > When someone calls).")
+        times = local_times(number, now)
+        if not times or any(t.weekday() > 4 or not HOURS[0] <= t.hour < HOURS[1] for t in times):
+            clock = times[0].strftime("%A %H:%M") if times else "unknown"
+            raise CallBlocked(f"AI calls go out Monday to Friday, {HOURS[0]}:00 to {HOURS[1]}:00 where the person is. "
+                              f"It is {clock} there now.")
+    recent = session.query(AgentCall).filter(AgentCall.call_id.isnot(None))
+    if recent.filter(AgentCall.turn != "over", AgentCall.created_at > now - STUCK_AFTER).first():
+        raise CallBlocked("Another AI call is still going on. End it first (end_ai_call).")
+    today = recent.filter(AgentCall.created_at > now - timedelta(days=1)).with_entities(func.count(AgentCall.id)).scalar()
+    if today >= config.CLAUDE_CALLS_PER_DAY:
+        raise CallBlocked(f"The limit of {config.CLAUDE_CALLS_PER_DAY} AI calls in 24 hours is reached (CLAUDE_CALLS_PER_DAY).")
+
+
+# ---------------------------------------------------------------------- Claude's side
+
+def start(session, script, person=None, own_phone=None, opening=None, actor=None, now=None):
+    """Ring a person, or one of our own phones. Returns the AgentCall. No commit."""
+    if (person is None) == (not own_phone):
+        raise ValueError("Give either a person or one of your own phones.")
+    number = normalize.phone(own_phone) if own_phone else None
+    if own_phone and number not in own_phones(session):
+        raise CallBlocked("That is not one of your own phones. They are listed under Calls > When someone calls.")
+    call = calls.start(session, number=number, person=person, actor=actor)
+    person = session.get(Person, call.person_id) if call.person_id else None
+    check_allowed(session, person, call.to_number, now)
+    company = person.company if person is not None else None
+    row = AgentCall(script_id=script.id, company_id=company.id if company is not None else None,
+                    user_id=actor.user_id if actor is not None else None, call_id=call.id, turn="dialling", status="live",
+                    ticket_hash="", brief=call_agent.build_brief(session, script, company, claude=True), voice=script.voice,
+                    language=script.language, max_minutes=script.max_minutes, transcript=[], actions=[])
+    # who is calling, and that it is an AI, is said by the server: it can't be forgotten or talked away
+    _add(row, "agent", f"Hello, this is an AI assistant calling for {script.caller_company}. "
+                       + " ".join((opening or script.opening).split())[:MAX_SAY])
+    session.add(row)
+    session.flush()
+    try:
+        call.external_id = voice.place_call(call.to_number, row.id, script.max_minutes * 60)
+    except voice.VoiceError as e:
+        raise ValueError(f"The call could not be placed. {e}") from None
+    audit.record(session, actor, "ai_call", "call", call.id, {"to": call.to_number, "script": script.name,
+                                                              "agent_call": row.id})
+    return row
+
+
+def say(session, conversation_id, text):
+    """Speak on the call and start listening. No commit; commit before waiting for the answer."""
+    row = _get(session, conversation_id, lock=True)
+    text = " ".join((text or "").split())
+    if not text:
+        raise ValueError("Write what to say.")
+    if len(text) > MAX_SAY:
+        raise ValueError(f"That is too long for one turn ({len(text)} characters). Say one or two short sentences.")
+    if row.turn == "dialling":
+        raise ValueError("Nobody has picked up yet. Wait: call ai_call_turn without `say`.")
+    if row.turn == "person":
+        raise ValueError("It is their turn: they are listening to you or speaking. Call ai_call_turn without `say` to "
+                         "hear their answer.")
+    if row.turn == "over":
+        return row
+    if _change(row, voice.say_and_listen(text, row.id, row.language, _man(row))):
+        _add(row, "agent", text)
+        row.turn = "person"
+    return row
+
+
+def _change(row, twiml):
+    """Give a running call new instructions; False when it has just ended."""
+    try:
+        voice.change_call(row.call.external_id, twiml)
+        return True
+    except voice.VoiceError as e:
+        if e.code not in _ENDED:
+            raise ValueError(str(e)) from None
+        _over(row, "they_hung_up")
+        return False
+
+
+def end(session, conversation_id, goodbye, outcome, summary, actor=None):
+    """Say goodbye and hang up (when they are still there), and keep the result. No commit."""
+    row = _get(session, conversation_id, lock=True)
+    if outcome not in call_agent.AGENT_OUTCOMES:
+        raise ValueError(f"outcome must be one of: {', '.join(call_agent.AGENT_OUTCOMES)}.")
+    if row.turn != "over":
+        goodbye = " ".join((goodbye or "").split())[:MAX_SAY]
+        if _change(row, voice.say_goodbye(goodbye, row.language, _man(row))) and goodbye:
+            _add(row, "agent", goodbye)
+        _over(row, outcome)
+    row.outcome, row.summary = outcome, (summary or "").strip() or None
+    calls.set_note(session, row.call, row.summary, actor)
+    if outcome == "do_not_call" and row.call.person is not None:
+        people_svc.set_consent(session, row.call.person, "phone", "revoked", "Asked during an AI call", actor)
+    return row
+
+
+def _over(row, outcome, now=None):
+    if row.turn != "over":
+        row.turn, row.status, row.ended_at = "over", "completed", now or utcnow()
+        row.outcome = row.outcome or outcome
+
+
+def state(row):
+    """What Claude needs to know for its next move."""
+    said = []
+    for line in reversed(row.transcript):
+        if line["who"] != "person":
+            break
+        said.insert(0, line["text"])
+    out = {"ai_call_id": row.id, "state": {"dialling": "ringing", "person": "their_turn", "agent": "your_turn",
+                                           "over": "over"}[row.turn]}
+    if row.turn == "dialling":
+        out["next"] = "Not answered yet. Call ai_call_turn again without `say`."
+    elif row.turn == "person":
+        out["next"] = "They have not answered yet. Call ai_call_turn again without `say`."
+    elif row.turn == "agent":
+        out["they_said"] = " ".join(said)
+        out["next"] = "They are waiting on the line: answer at once with ai_call_turn(say=...), or end_ai_call."
+    else:
+        out["they_said"] = " ".join(said) or None
+        out["how"] = call_agent.OUTCOMES.get(row.outcome, row.outcome)
+        out["next"] = "The call has ended. Save the result with end_ai_call (outcome and summary) if you have not."
+    return out
+
+
+# ---------------------------------------------------------------------- Twilio's side
+
+NOT_OURS = voice.reject_twiml("This call was not started from the panel.")
+
+
+def _live(session, conversation_id):
+    try:
+        row = _get(session, conversation_id, lock=True)
+    except NotFound:
+        return None
+    return row if row.turn != "over" else None
+
+
+def answered(session, conversation_id):
+    row = _live(session, conversation_id)
+    if row is None:
+        return NOT_OURS
+    if row.turn == "dialling":                          # Twilio may ask twice
+        row.turn, row.started_at = "person", utcnow()
+    return voice.say_and_listen(row.transcript[0]["text"], row.id, row.language, _man(row))
+
+
+def heard(session, conversation_id, text):
+    row = _live(session, conversation_id)
+    if row is None:
+        return voice.say_goodbye("", "en-GB")
+    text = " ".join((text or "").split())[:2000]
+    _add(row, "person", text or SILENCE)
+    silent = [line["text"] for line in row.transcript if line["who"] == "person"][-MAX_SILENCES:]
+    if silent == [SILENCE] * MAX_SILENCES:
+        goodbye = "I can't hear you, so I will end the call here. Goodbye."
+        _add(row, "agent", goodbye)
+        _over(row, "other")
+        return voice.say_goodbye(goodbye, row.language, _man(row))
+    row.turn = "agent"
+    return voice.hold(row.language, _man(row))
+
+
+def picked_up_by(session, conversation_id, answered_by):
+    """An answering machine or fax: hang up without a message, unless somebody has already spoken to us."""
+    row = _live(session, conversation_id)
+    if row is None or not (answered_by or "").startswith(("machine", "fax")):
+        return
+    if any(line["who"] == "person" and line["text"] != SILENCE for line in row.transcript):
+        return
+    try:
+        voice.change_call(row.call.external_id, voice.say_goodbye("", row.language))
+    except voice.VoiceError as e:
+        print(f"ai call {row.id}: could not hang up on an answering machine: {e}", flush=True)
+    _over(row, "voicemail")
+
+
+def phone_status(session, call):
+    """The phone call itself changed (`calls.record_status`): close the conversation when it is finished."""
+    if call.status not in calls.FINAL or call.direction == "in":
+        return
+    row = session.query(AgentCall).filter(AgentCall.call_id == call.id).with_for_update().first()
+    if row is None:
+        return
+    if call.status == "failed" and row.turn != "over":
+        row.error = call.error
+        _over(row, "error")
+        row.status = "failed"
+    if not row.started_at:
+        row.transcript = []                             # the opening was never heard
+    _over(row, "they_hung_up" if row.started_at else "no_answer")

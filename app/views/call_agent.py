@@ -4,7 +4,7 @@ from sqlalchemy.orm import selectinload
 
 from app import config
 from app.crm import call_agent
-from app.models import AgentCall, CallScript, Company
+from app.models import AgentCall, Call, CallScript, Company
 from app.views.common import actor, current_user, db, err, get_or_404, int_arg, ok, paginate
 
 bp = Blueprint("call_agent", __name__)
@@ -16,7 +16,8 @@ def index():
     if call_agent.close_stale(sess):
         sess.commit()
     tests = (sess.query(AgentCall).options(selectinload(AgentCall.script), selectinload(AgentCall.company),
-                                           selectinload(AgentCall.user)).order_by(AgentCall.id.desc()))
+                                           selectinload(AgentCall.user),
+                                           selectinload(AgentCall.call).selectinload(Call.person)).order_by(AgentCall.id.desc()))
     return render_template("calls/agent.html", scripts=sess.query(CallScript).order_by(CallScript.name).all(),
                            page=paginate(tests, 25), ready=call_agent.configured(), outcomes=call_agent.OUTCOMES,
                            model=config.GEMINI_LIVE_MODEL, script_id=int_arg("script_id"),

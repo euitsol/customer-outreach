@@ -647,8 +647,9 @@ class CallScript(Base):
 
 
 class AgentCall(Base):
-    """One conversation with the AI agent. So far only tests: a panel user plays the customer in the
-    browser, nobody is phoned and the agent's actions are written down, not carried out."""
+    """One conversation with an AI. Without `call_id` it is a test: a panel user plays the customer in the browser,
+    nobody is phoned and the agent's actions are written down, not carried out. With `call_id` it is a real phone
+    call on which Claude (over MCP) decides what is said; `turn` says whose move it is."""
     __tablename__ = "agent_calls"
     id = Column(Integer, primary_key=True)
     script_id = Column(Integer, ForeignKey("call_scripts.id", ondelete="SET NULL"), index=True)
@@ -666,6 +667,8 @@ class AgentCall(Base):
     summary = Column(Text)
     reply_ms = Column(Integer)                                        # median wait for the agent's answer
     error = Column(Text)
+    call_id = Column(Integer, ForeignKey("calls.id", ondelete="SET NULL"), index=True)
+    turn = Column(String(10))                                         # phone: dialling | person | agent | over
     created_at = _created()
     started_at = Column(DateTime)
     ended_at = Column(DateTime)
@@ -673,6 +676,7 @@ class AgentCall(Base):
     script = relationship("CallScript")
     company = relationship("Company")
     user = relationship("User")
+    call = relationship("Call")
 
     @property
     def seconds(self):

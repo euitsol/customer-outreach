@@ -22,6 +22,7 @@ app/
     conversations.py   inbox threads, inbound email & WhatsApp, outbound send (email / WhatsApp)
     calls.py           softphone calls: approve + log a call, Twilio progress, call log
     call_agent.py      AI calling agent: scripts, the brief, its tools (only written down in a test), tickets, test log
+    claude_calls.py    phone calls on which Claude talks over MCP: who may be called, turns, ending
     custom_fields.py   definitions + typed coercion of values into `attributes`
     apikeys.py         create / verify / revoke hashed API keys
     actions.py         use cases shared by the REST API and the MCP server (validated, JSON out)
@@ -123,6 +124,14 @@ the transcript → tool calls go to `call_agent.rehearse_action`, which only des
 `call_agent.finish`. A phone line can be added as another "line" for `Conversation`; it must be approved by
 `calls.start` first.
 
+**Phone call by Claude** (`mcp_server` → `crm/claude_calls` ↔ `views/webhooks`): `start_ai_call` applies `calls.start` and
+`check_allowed`, writes `calls` + `agent_calls` rows and rings through Twilio's REST API → answered: Twilio asks
+`/webhooks/twilio/voice/ai/<id>`, which says the opening (always naming the AI and the company) inside a speech
+`<Gather>` → their words arrive at `.../heard` (`turn` = agent) and Twilio is told to hold the line → `ai_call_turn`,
+which was polling the row, returns them to Claude; Claude's next words replace the running TwiML (`turn` = person).
+The two processes only share the database row. No answer in 27 seconds: Twilio apologises and hangs up by itself.
+`.../machine` ends a call answered by a machine; `/voice/status` closes the row.
+
 **Import**: parse → map → analyse (dry run) → apply: `people.upsert` (match by any known email) →
 company by website domain / name → enroll (campaign mode) → per-stage overrides → recompute schedule.
 
@@ -164,6 +173,6 @@ TEST_DATABASE_URL=postgresql+psycopg2://u:p@host/empty .venv/bin/python -m pytes
 `tests/test_app.py` (campaign end-to-end with mocked SMTP), `test_crm.py` (CRM UI flows, WhatsApp
 webhooks, REST API, users, custom fields, CRM import), `test_mcp.py` (tools, permissions, HTTP auth),
 `test_calls.py` (softphone token, call approval, voice webhooks, call log),
-`test_call_agent.py` (AI agent: brief, ticket, conversation, audio service),
+`test_call_agent.py` (AI agent: brief, ticket, conversation, audio service), `test_claude_calls.py` (calls by Claude),
 `test_migrations.py` (old schemas upgrade; migrated == fresh), `test_manage.py` (CLI),
 `test_help.py` (every module documented in English and Bengali, Help links on every page).

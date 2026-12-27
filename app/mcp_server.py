@@ -41,6 +41,10 @@ Working rules:
   tables for layout, images by https URL and a width of about 600px. Send the user a `send_test_email` first.
 - Before an important email or a campaign start, run `check_deliverability` and fix what it reports as "bad";
   `send_inbox_test` then shows where the email really lands (Inbox, Promotions, Spam) in the user's own mailboxes.
+- Phone calls: `start_ai_call` rings a real person and YOU do the talking, one `ai_call_turn` at a time. Only when the
+  user asked for that call. They wait on the line while you think: answer at once with one or two short spoken
+  sentences, do not call other tools or write to the user in between, and look everything up before you start.
+  Always finish with `end_ai_call`.
 - WhatsApp only allows free text within 24 hours of the person's last message; otherwise use an
   approved template (`template` argument). `get_conversation` tells you whether the window is open.
 - Dates/times are ISO 8601 in UTC (e.g. 2026-11-03T09:30), or with an offset (2026-11-03T15:30+06:00). The user
@@ -426,6 +430,64 @@ async def set_campaign_status(campaign_id: int, status: str, ctx: Context) -> di
     """Start (status="active"), pause or archive a campaign. Starting it sends real emails to everyone
     enrolled - only do this when the user explicitly asks. Requires the 'send' permission."""
     return await run(ctx, "send", actions.set_campaign_state, campaign_id, status)
+
+
+# ---------------------------------------------------------------------- phone calls
+
+@server.tool(annotations=READ)
+async def list_call_scripts(ctx: Context) -> dict:
+    """The team's call scripts (goal, opening, talking points, objections, things never to say) and `own_phones`: the
+    team's own numbers, which may always be rung to try a script."""
+    return await run(ctx, "read", actions.list_call_scripts)
+
+
+@server.tool(annotations=WRITE)
+async def save_call_script(ctx: Context, script_id: int | None = None, name: str | None = None,
+                           caller_company: str | None = None, goal: str | None = None, opening: str | None = None,
+                           talking_points: str | None = None, questions: str | None = None,
+                           objections: str | None = None, never_say: str | None = None, language: str | None = None,
+                           max_minutes: int | None = None) -> dict:
+    """Create a call script (name, caller_company, goal and opening are required) or, with script_id, change only the
+    fields given. `opening` is said right after "Hello, this is an AI assistant calling for <caller_company>.", which
+    is always added. language: en-GB or en-US. max_minutes: 1 to 10."""
+    return await run(ctx, "write", actions.save_call_script, script_id, name=name, caller_company=caller_company,
+                     goal=goal, opening=opening, talking_points=talking_points, questions=questions,
+                     objections=objections, never_say=never_say, language=language, max_minutes=max_minutes)
+
+
+@server.tool(annotations=OUTWARD)
+async def start_ai_call(script_id: int, ctx: Context, person_id: int | None = None, own_phone: str | None = None,
+                        opening: str | None = None) -> dict:
+    """Ring somebody by phone from the server; you then hold the conversation with ai_call_turn. Give a person_id (their
+    permission for phone calls must be recorded in the CRM, and it must be working hours where they are) or
+    own_phone (one of the team's own numbers from list_call_scripts, any time, to try things out). The call opens with
+    "Hello, this is an AI assistant calling for <company>." and the script's opening, or yours (`opening`).
+    Returns `brief`: your instructions for this call, with the confirmed problems of their website. Follow it.
+    Only call when the user asked for this call. Requires the 'send' permission."""
+    return await run(ctx, "send", actions.start_ai_call, script_id, person_id, own_phone, opening)
+
+
+@server.tool(annotations=OUTWARD)
+async def ai_call_turn(ai_call_id: int, ctx: Context, say: str | None = None, wait_seconds: int = 20) -> dict:
+    """One turn of a running phone call: speak `say`, then wait for their answer and return it as `they_said`. Without
+    `say` it only waits (use this right after start_ai_call, or when the state was still "their_turn").
+    state: ringing | their_turn | your_turn | over. When it is your_turn they are waiting in silence: call this again
+    immediately with one or two short sentences, as spoken words (no lists, links or symbols). "(silence)" means
+    they said nothing. Speech recognition makes mistakes: ask again when an answer makes no sense."""
+    if say is not None:
+        done = await run(ctx, "send", actions.say_on_ai_call, ai_call_id, say)
+        if done["state"] == "over":
+            return done
+    return await run(ctx, "send", actions.wait_on_ai_call, ai_call_id, wait_seconds)
+
+
+@server.tool(annotations=OUTWARD)
+async def end_ai_call(ai_call_id: int, outcome: str, summary: str, ctx: Context, goodbye: str | None = None) -> dict:
+    """Say `goodbye` and hang up, and store how it went; also use it to store the result after they hung up first.
+    outcome: interested | callback | not_interested | wrong_person | do_not_call | other. do_not_call blocks this person
+    from any further phone call. summary: two or three sentences for the team. Returns the transcript. For an agreed
+    callback, also create_task."""
+    return await run(ctx, "send", actions.end_ai_call, ai_call_id, outcome, summary, goodbye)
 
 
 # ---------------------------------------------------------------------- deliverability

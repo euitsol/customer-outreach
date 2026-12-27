@@ -178,8 +178,8 @@
     <div class="card card-pad">
       <div class="section-title"><h2>Consent</h2></div>
       <dl class="kv">
-        {% for ch in ['email', 'whatsapp'] %}{% set c = consents.get(ch) %}
-        <dt>{{ ch|capitalize }}</dt>
+        {% for ch in ['email', 'whatsapp', 'phone'] %}{% set c = consents.get(ch) %}
+        <dt>{{ 'Phone calls' if ch == 'phone' else ch|capitalize }}</dt>
         <dd class="row">{% if c %}{{ pill(c.status) }} <span class="small muted">{{ c.recorded_at|day }}{% if c.source %} · {{ c.source|truncate(40) }}{% endif %}</span>{% else %}<span class="small muted">not recorded</span>{% endif %}
           <form method="post" action="{{ url_for('people.consent', person_id=p.id) }}">{{ csrf_field() }}<input type="hidden" name="channel" value="{{ ch }}">
             {% if not c or c.status == 'revoked' %}<button class="btn btn-ghost btn-sm" name="status" value="granted">grant</button>{% endif %}

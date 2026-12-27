@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Claude can make phone calls (MCP)**: `start_ai_call`, `ai_call_turn` and `end_ai_call` ring a number through Twilio and
+  let Claude talk, turn by turn, with a call script (`list_call_scripts`, `save_call_script`). Only your own phones and people
+  who agreed to phone calls, in working hours where they are; every call says it is an AI. Conversations are under
+  *Calls > AI agent*. Permission for phone calls can now be recorded on the person page. Migration 0011,
+  `CLAUDE_CALLS_PER_DAY`.
+- `tools/openlitespeed_agent_audio.sh`: one command that lets the browser test of the AI agent connect on CyberPanel /
+  OpenLiteSpeed servers.
 - **AI agent (test in the browser)**: *Calls > AI agent* has call scripts (goal, opening, talking points, objections,
   things never to say) and a test where you talk to the AI through your microphone. It knows the confirmed problems from
   the company's website check, always says it is an AI, and only writes down what it would do. Transcript, result and

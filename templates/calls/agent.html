@@ -25,18 +25,18 @@
     </div>
 
     <div class="card">
-      <div class="card-pad" style="padding-bottom:0"><div class="section-title"><h2>Past tests</h2></div></div>
+      <div class="card-pad" style="padding-bottom:0"><div class="section-title"><h2>Past conversations</h2></div></div>
       {% if page.items %}
       <div class="table-wrap"><table class="tbl"><thead><tr><th>Script</th><th>Result</th><th>Reply wait</th><th>When</th></tr></thead><tbody>
         {% for c in page.items %}<tr>
-          <td><a class="primary" href="{{ url_for('call_agent.test', call_id=c.id) }}">{{ c.script.name if c.script else 'Deleted script' }}</a><div class="sub">{{ c.company.name if c.company else 'No website' }}</div></td>
+          <td><a class="primary" href="{{ url_for('call_agent.test', call_id=c.id) }}">{{ c.script.name if c.script else 'Deleted script' }}</a><div class="sub">{% if c.call %}Phone call by Claude to {{ c.call.person.display_name if c.call.person else c.call.to_number }}{% else %}Test{{ ' as ' ~ c.company.name if c.company }}{% endif %}</div></td>
           <td class="small">{% if c.status in ('waiting', 'live') %}<span class="pill nodot info">In progress</span>{% else %}<span class="pill nodot {{ 'bad' if c.status == 'failed' else 'good' }}">{{ outcomes.get(c.outcome, 'Failed' if c.status == 'failed' else 'Finished') }}</span>{% endif %}
             {% if c.summary or c.error %}<div class="sub">{{ (c.summary or c.error)|truncate(110) }}</div>{% endif %}</td>
           <td class="nowrap small">{% if c.reply_ms is not none %}{{ '%.1f'|format(c.reply_ms / 1000) }} s{% else %}-{% endif %}</td>
           <td class="nowrap small">{{ c.created_at|dt }}{% if c.user %}<div class="muted">by {{ c.user.label }}</div>{% endif %}</td></tr>{% endfor %}
       </tbody></table></div>
       {{ pager(page, request.args, url_for('call_agent.index')) }}
-      {% else %}<div class="empty"><p>Your test conversations appear here with everything that was said.</p></div>{% endif %}
+      {% else %}<div class="empty"><p>Conversations appear here with everything that was said.</p></div>{% endif %}
     </div>
   </div>
 

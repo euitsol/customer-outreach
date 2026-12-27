@@ -1,8 +1,8 @@
 """The AI calling agent: scripts, the brief it gets before a conversation, its tools, and the test log.
 
-Only tests exist so far: a panel user talks to the agent in the browser. Nobody is phoned, and what the agent
-decides to do (send a report, book a callback...) is written down, never carried out. Real calls must go
-through `calls.start`, which applies the do-not-contact rules.
+In a test a panel user talks to the agent in the browser. Nobody is phoned, and what the agent decides to do
+(send a report, book a callback...) is written down, never carried out. Real phone calls, with Claude talking, are
+in `claude_calls.py`.
 """
 import hashlib
 import hmac
@@ -133,18 +133,27 @@ def _website_section(session, company):
     return "\n".join(lines)
 
 
-def build_brief(session, script, company=None):
+# how the two kinds of agent stop a call: the browser agent has its own tools, Claude uses the MCP ones
+_BROWSER = {"stop": "apologise, call mark_do_not_call, say goodbye and call end_call",
+            "end": "sum up in one sentence what happens next, say goodbye, and then call end_call. Always finish with "
+                   "end_call."}
+_CLAUDE = {"stop": "apologise and call end_ai_call with a goodbye and the outcome do_not_call",
+           "end": "call end_ai_call with a short goodbye that says what happens next, the outcome and a summary. Always "
+                  "finish with end_ai_call, also when they hang up first."}
+
+
+def build_brief(session, script, company=None, claude=False):
     """The agent's instructions for one conversation. The honesty and opt-out rules are always in it, whatever
     the script says. No person's name: imported ones are often wrong, so the agent asks who it is talking to."""
     language = dict(LANGUAGES).get(script.language, script.language)
+    how = _CLAUDE if claude else _BROWSER
     sections = [
         f"You are an AI phone assistant making a business call for {script.caller_company}. You are speaking on the "
         f"phone right now, in {language}.",
         "# Rules that always apply\n"
         f"- In your first sentence say that you are an AI assistant calling for {script.caller_company}. If anyone "
         "asks whether you are a person or a robot, say you are an AI assistant.\n"
-        "- If they ask you to stop or not to call again: apologise, call mark_do_not_call, say goodbye and call "
-        "end_call. Do not try to persuade them.\n"
+        f"- If they ask you to stop or not to call again: {how['stop']}. Do not try to persuade them.\n"
         "- Say only what is in this brief. If you do not know something, say so and offer that a colleague calls back.\n"
         "- Never ask for passwords, card numbers or other sensitive details.\n"
         "- If they say no twice, thank them and end the call.",
@@ -161,8 +170,7 @@ def build_brief(session, script, company=None):
             sections.append(f"# {title}\n{text}")
     sections.append(f"# Their website\n{_website_section(session, company)}")
     sections.append(
-        "# Ending\nWhen the goal is reached or they want to go: sum up in one sentence what happens next, say goodbye, "
-        "and then call end_call. Always finish with end_call.")
+        f"# Ending\nWhen the goal is reached or they want to go: {how['end']}")
     return "\n\n".join(sections)
 
 
@@ -170,8 +178,9 @@ def build_brief(session, script, company=None):
 
 OUTCOMES = {"interested": "Interested", "callback": "Callback agreed", "not_interested": "Not interested",
             "wrong_person": "Wrong person", "do_not_call": "Asked not to be called", "other": "Other",
+            "no_answer": "No answer", "voicemail": "Answering machine", "they_hung_up": "They hung up",
             "hung_up": "You hung up", "time_limit": "Time limit reached", "error": "Stopped by an error"}
-_AGENT_OUTCOMES = ["interested", "callback", "not_interested", "wrong_person", "do_not_call", "other"]
+AGENT_OUTCOMES = ["interested", "callback", "not_interested", "wrong_person", "do_not_call", "other"]
 
 
 def _tool(name, description, required=(), **properties):
@@ -191,7 +200,7 @@ TOOLS = [
           about=_text("What they want to talk about")),
     _tool("mark_do_not_call", "They do not want to be called again.", reason=_text("What they said")),
     _tool("end_call", "Hang up. Call this once, after you have said goodbye.", ["outcome", "summary"],
-          outcome={"type": "STRING", "enum": _AGENT_OUTCOMES, "description": "How the call went"},
+          outcome={"type": "STRING", "enum": AGENT_OUTCOMES, "description": "How the call went"},
           summary=_text("Two or three sentences for the team: what was said and what happens next")),
 ]
 
@@ -263,7 +272,7 @@ def finish(session, call_id, *, transcript=(), actions=(), outcome=None, delays=
     report = next((a["args"] for a in reversed(list(actions)) if a["name"] == "end_call"), {})
     call.status = "failed" if error else "completed"
     call.transcript, call.actions = list(transcript), list(actions)
-    call.outcome = report.get("outcome") if report.get("outcome") in _AGENT_OUTCOMES else outcome
+    call.outcome = report.get("outcome") if report.get("outcome") in AGENT_OUTCOMES else outcome
     call.summary = report.get("summary") or None
     call.reply_ms = int(statistics.median(delays)) if delays else None
     call.error = str(error)[:500] if error else None
@@ -279,5 +288,6 @@ def close_stale(session, now=None):
                                                 AgentCall.created_at < now - STALE_AFTER):
         call.error = "The conversation never started." if call.status == "waiting" else "The connection was lost."
         call.status, call.ended_at = "failed", now
+        call.turn = "over" if call.turn else None
         n += 1
     return n

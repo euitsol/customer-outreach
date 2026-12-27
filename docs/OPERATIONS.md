@@ -42,6 +42,7 @@ advisory lock, so exactly one container migrates) and default rows.
 | `GEMINI_API_KEY` | for the AI agent | Google AI Studio key; empty = the AI agent page only lets you write scripts |
 | `GEMINI_LIVE_MODEL` | no | Default `gemini-live-1` |
 | `CALL_AGENT_MAX_SESSIONS` | no | Test conversations at the same time (default 3) |
+| `CLAUDE_CALLS_PER_DAY` | no | Phone calls Claude may place in 24 hours through MCP (default 20) |
 | `CALL_AGENT_WS_URL` | no | WebSocket address for browsers when it is not `wss://<panel host>/agent-audio` |
 | `MCP_HOST`, `MCP_PORT` | no | MCP bind address (`0.0.0.0:8092` inside the container) |
 | `MCP_ALLOWED_HOSTS` | no | Comma separated Host values for DNS-rebinding protection |
@@ -188,7 +189,16 @@ People test the agent under *Calls > AI agent* by talking to it in the browser. 
 
 1. Get a key at [Google AI Studio](https://aistudio.google.com) and put it in `.env` as `GEMINI_API_KEY`. Recreate
    the containers: `docker compose up -d --build`.
-2. Publish the WebSocket on the panel's own https address. Caddy: see `Caddyfile`. nginx:
+2. Publish the WebSocket on the panel's own https address.
+
+   **CyberPanel / OpenLiteSpeed**: on the server, as root, once (after `./deploy.sh`):
+   ```bash
+   sudo bash tools/openlitespeed_agent_audio.sh
+   ```
+   It adds the rule to the website's `vhost.conf`, restarts OpenLiteSpeed, tests the connection and puts the old file
+   back when it fails. CyberPanel can rewrite that file: run it again if the agent stops connecting.
+
+   **Caddy**: see `Caddyfile`. **nginx**:
 
    ```nginx
    location = /agent-audio {
@@ -205,6 +215,13 @@ People test the agent under *Calls > AI agent* by talking to it in the browser. 
 Google's free tier has low daily limits and lets Google use what is said, and its terms do not allow it for users in the
 EEA, UK or Switzerland. Turn on billing for the Google project before customers ever talk to the agent.
 "Could not reach the AI agent service" on the page means the proxy rule is missing or the container is down.
+
+### Phone calls by Claude (MCP)
+
+Uses the same Twilio settings as the Calls page and the ordinary https webhooks (`/webhooks/twilio/voice/ai/...`); it
+needs neither Gemini nor the WebSocket rule. Twilio speaks and listens, Claude decides what to say. On top of the
+phone call Twilio bills speech recognition per answer, text to speech per 100 characters and answering machine
+detection per call. Who may be called and what Claude can do: [MCP.md](MCP.md#phone-calls).
 
 ## Monitoring & troubleshooting
 

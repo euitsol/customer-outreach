@@ -3,7 +3,7 @@ from flask import Blueprint, Response, abort, request
 
 from app import config
 from app.channels import voice, whatsapp
-from app.crm import calls, conversations
+from app.crm import calls, claude_calls, conversations
 from app.views.common import db
 
 bp = Blueprint("webhooks", __name__)
@@ -88,7 +88,39 @@ def voice_status():
     form = _voice_form()
     sess = db()
     call = calls.record_status(sess, form)
+    if call is not None:
+        claude_calls.phone_status(sess, call)
     sess.commit()
     if call is not None and call.direction == "in" and form.get("DialCallStatus") and call.status != "completed":
         return _twiml(voice.reject_twiml(NOBODY))          # the caller is still on the line: say why it stops
     return _twiml(voice.EMPTY_TWIML)
+
+
+@bp.route(voice.AI_PATH + "/<int:conversation_id>", methods=["POST"])
+def ai_answered(conversation_id):
+    """Somebody picked up a call on which Claude talks: say who is calling and listen."""
+    _voice_form()
+    sess = db()
+    twiml = claude_calls.answered(sess, conversation_id)
+    sess.commit()
+    return _twiml(twiml)
+
+
+@bp.route(voice.AI_PATH + "/<int:conversation_id>/heard", methods=["POST"])
+def ai_heard(conversation_id):
+    """What they said (or silence): keep the line open until Claude answers."""
+    form = _voice_form()
+    sess = db()
+    twiml = claude_calls.heard(sess, conversation_id, form.get("SpeechResult"))
+    sess.commit()
+    return _twiml(twiml)
+
+
+@bp.route(voice.AI_PATH + "/<int:conversation_id>/machine", methods=["POST"])
+def ai_machine(conversation_id):
+    """Twilio's verdict on who picked up."""
+    form = _voice_form()
+    sess = db()
+    claude_calls.picked_up_by(sess, conversation_id, form.get("AnsweredBy"))
+    sess.commit()
+    return "", 204

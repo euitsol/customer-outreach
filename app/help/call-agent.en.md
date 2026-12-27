@@ -4,7 +4,7 @@ Write what the AI caller should talk about, then try it out by talking to it in 
 
 ## What it is for
 
-The AI agent holds a spoken conversation about a topic you choose. For now it is for **testing**: you play the customer. It does not phone anyone, and it does not send or change anything.
+The AI agent holds a spoken conversation about a topic you choose. On this page you **test** it: you play the customer. A test does not phone anyone, and does not send or change anything. Real calls are made through Claude, see below.
 
 ## Write a script
 
@@ -33,6 +33,18 @@ While you talk you see the words, and how long its last reply took.
 ## After the test
 
 **See the whole conversation** opens the text, the result, the agent's own summary and what it would have done on a real call, such as sending the report. **What the agent was told** shows its full instructions, which helps when it says something you did not expect. Change the script and try again.
+
+## Phone calls by Claude
+
+When Claude is connected to the CRM ([API keys](/help/api-keys)), it can phone somebody and do the talking itself, using one of your scripts. Ask for example: "Call my phone with the website review script."
+
+* Claude may ring **your own phones** (listed under [Calls](/help/calls), *When someone calls*) at any time.
+* It may ring **people who agreed to phone calls**, Monday to Friday from 9:00 to 18:00 where they are. Record their permission on their page: **Consent**, **Phone calls**, **grant**.
+* Every call starts by saying that it is an AI assistant and who it calls for.
+* Claude needs some seconds to think before each answer. If that takes long, the person hears "One moment, please."
+* In Claude, allow the call tools without asking each time. Otherwise the person waits while you approve.
+* When someone asks not to be called again, Claude cannot call them any more.
+* These calls are real and cost money at Twilio. They appear in the list with the whole conversation.
 
 ## Good to know
 
