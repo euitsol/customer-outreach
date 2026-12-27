@@ -116,6 +116,8 @@ class PhoneLine:
         self._last_loud, self._waiting, self._delays = 0, False, []
         self.overheard = lambda who, sound: None      # who: person (8 kHz) | agent (24 kHz) | clear
         self.recorder = None                            # a Recorder when this call is recorded
+        self.spoke_at = None                            # when they first spoke, and last did: the agent waits for hello
+        self.last_loud = 0
 
     async def _next(self):
         """Twilio's next message, or None when the connection is gone."""
@@ -159,6 +161,7 @@ class PhoneLine:
         now = time.monotonic()
         if now > self._heard_until and math.sqrt(sum(map(mul, samples, samples)) / len(samples)) > LOUD * 32768:
             self._last_loud, self._waiting = now, True
+            self.spoke_at, self.last_loud = self.spoke_at or now, now
 
     async def _send(self, **message):
         try:

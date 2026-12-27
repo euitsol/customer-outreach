@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import re
+import time
 from datetime import timedelta
 
 import pytest
@@ -122,7 +123,7 @@ def test_actions_are_only_written_down(db):
     before = (db.query(Task).count(), db.query(ConversationMessage).count())
     entry, answer = call_agent.rehearse_action("send_report", {"email": "a@b.ie", "extra": "x"})
     assert entry["text"] == "Would email the website report to a@b.ie" and entry["args"] == {"email": "a@b.ie"}
-    assert answer == {"result": "done"}
+    assert "never say it has been sent" in answer["result"]                     # nothing is sent during the call
     call_agent.rehearse_action("book_callback", {"when": "Tuesday"})
     assert (db.query(Task).count(), db.query(ConversationMessage).count()) == before
     assert call_agent.rehearse_action("delete_everything", {})[0] is None
@@ -216,6 +217,60 @@ class FakeModel:
             else:
                 yield e
         await asyncio.sleep(60)
+
+
+class FakePhone:
+    """A phone line as the conversation sees it: it knows when they spoke."""
+    rate = 8000
+
+    def __init__(self, spoke_at=None):
+        self.spoke_at = self.last_loud = spoke_at
+        self.played, self.shown, self.cleared = [], [], 0
+
+    async def receive(self):
+        await asyncio.sleep(60)
+
+    async def play(self, pcm):
+        self.played.append(pcm)
+
+    async def clear(self):
+        self.cleared += 1
+
+    async def show(self, **event):
+        self.shown.append(event)
+
+
+def test_on_the_phone_the_agent_waits_for_hello(monkeypatch):
+    monkeypatch.setattr(conversation, "HELLO_SILENT", 0.2)
+    model = FakeModel([0.5, ("tool", "1", "end_call", {"outcome": "other", "summary": "s"}), ("turn_end",)])
+    talk = conversation.Conversation(FakePhone(), model, 60, call_agent.rehearse_action)
+    asyncio.run(talk.run())
+    assert model.told == ["The call has been answered, but nobody has spoken yet. Greet them and begin."]
+    spoke = FakePhone(spoke_at=time.monotonic())
+    model = FakeModel([0.9, ("tool", "1", "end_call", {"outcome": "other", "summary": "s"}), ("turn_end",)])
+    asyncio.run(conversation.Conversation(spoke, model, 60, call_agent.rehearse_action).run())
+    assert model.told == ["They have answered and said hello. Greet them and begin."]
+    model = FakeModel([("audio", bytes(480)), 0.5, ("tool", "1", "end_call", {"outcome": "other", "summary": "s"}), ("turn_end",)])
+    asyncio.run(conversation.Conversation(FakePhone(), model, 60, call_agent.rehearse_action).run())
+    assert model.told == []                                                      # it greeted by itself: not twice
+
+
+def test_an_answering_machine_is_hung_up_on_at_once():
+    model = FakeModel([("heard", "The person you have called is unavailable. Please leave a message after the tone."),
+                       ("audio", bytes(480)), ("said", "Hello, sorry we missed you"), 5])
+    line = FakePhone(spoke_at=time.monotonic())
+    talk = conversation.Conversation(line, model, 60, call_agent.rehearse_action)
+    started = time.monotonic()
+    assert asyncio.run(talk.run()) == "ended" and time.monotonic() - started < 2
+    assert [a["name"] for a in talk.actions] == ["end_call"] and talk.actions[0]["args"]["outcome"] == "voicemail"
+    assert line.played == [] and line.cleared == 1                              # nothing said to the machine
+    # a person who mentions a message later in the call is not a machine
+    model = FakeModel([("said", " ".join(["word"] * 30)), ("turn_end",), ("heard", "You can leave a message with me"),
+                       ("tool", "1", "end_call", {"outcome": "other", "summary": "s"}), ("turn_end",)])
+    talk = conversation.Conversation(FakePhone(spoke_at=time.monotonic()), model, 60, call_agent.rehearse_action)
+    asyncio.run(talk.run())
+    assert talk.actions[0]["args"]["outcome"] == "other"
+    assert not conversation.MACHINE.search("Emily's not available right now, can I take a message?")      # a receptionist
 
 
 class FakeLine:

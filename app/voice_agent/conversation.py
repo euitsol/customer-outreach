@@ -3,9 +3,11 @@
 A line is the other side of the call. It has `rate` (samples a second of what it hears), `receive()` (PCM bytes, a
 dict message, or None when they hung up), `play(pcm)`, `clear()` (drop speech that has not been heard yet),
 `show(**event)` and `finish()` (wait until the last words were heard). There are two: the browser test
-(`app/caller.py`) and a phone (`phone.py`).
+(`app/caller.py`) and a phone (`phone.py`). A phone line also tells when the person last spoke (`spoke_at`,
+`last_loud`): the agent waits for their "hello" there.
 """
 import asyncio
+import re
 import time
 
 GOODBYE_SECONDS = 6          # after end_call: longest silence before the line closes
@@ -13,6 +15,15 @@ GOODBYE_LIMIT = 20           # ... and the longest goodbye
 GOODBYE_STARTS = 2.5         # a turn can end with end_call and the goodbye still follow: wait this long for it
 WRAP_UP_SECONDS = 30         # warning before the time limit
 MAX_DELAYS = 500
+HELLO_QUIET = 0.6            # phone: they said hello and stopped for this long: greet them
+HELLO_SILENT = 2.0           # ... or nobody said anything for this long
+HELLO_LONGEST = 8            # ... or they keep talking (a long greeting, an answering machine): greet anyway
+MACHINE_WINDOW = 25          # seconds from the start in which a recorded greeting ends the call at once
+MACHINE_WORDS = 25           # ... before the agent said this many words (afterwards it is a person talking)
+# What answering machines and voicemail services say, and people hardly ever do.
+MACHINE = re.compile(r"leave (a|your) (message|name)|after the (tone|beep)|voice ?mail|mailbox|record your (name|message)"
+                     r"|please record|(person|number) you (have )?(called|dialled|dialed)"
+                     r"|can'?t take your call|cannot take your call|unable to take your call|press (the )?hash", re.I)
 
 
 class Conversation:
@@ -23,14 +34,20 @@ class Conversation:
         self._turn_open = False
         self._ending_at = self._end_by = None      # after end_call: when the line closes, at the latest
         self._last_words = False
+        self._started, self._agent_spoke, self._machine = time.monotonic(), False, False
 
     async def run(self):
         """Talk until the end. Returns how it stopped: ended | hung_up | time_limit. Raises ModelError."""
-        await self.model.tell("The call has just been answered. Greet them and begin.")
+        self._started = time.monotonic()
+        if not hasattr(self.line, "spoke_at"):
+            await self.model.tell("The call has just been answered. Greet them and begin.")
         jobs = [asyncio.create_task(job()) for job in (self._listen, self._speak, self._clock)]
+        greet = asyncio.create_task(self._greet()) if hasattr(self.line, "spoke_at") else None
         try:
             done, _ = await asyncio.wait(jobs, return_when=asyncio.FIRST_COMPLETED)
         finally:
+            if greet:
+                jobs.append(greet)
             for job in jobs:
                 job.cancel()
             await asyncio.gather(*jobs, return_exceptions=True)
@@ -40,6 +57,34 @@ class Conversation:
             if not job.exception():
                 return job.result()
         raise results[0].exception()
+
+    async def _greet(self):
+        """On the phone the agent waits for their "hello", as a person calling would, instead of talking over it."""
+        while True:
+            await asyncio.sleep(0.1)
+            if self._agent_spoke or self._ending_at:
+                return                                  # it answered their hello by itself, or the call is ending
+            now, spoke = time.monotonic(), self.line.spoke_at
+            waited = now - self._started
+            if spoke and now - self.line.last_loud >= HELLO_QUIET or not spoke and waited >= HELLO_SILENT \
+                    or waited >= HELLO_LONGEST:
+                break
+        await self.model.tell("They have answered and said hello. Greet them and begin." if spoke else
+                              "The call has been answered, but nobody has spoken yet. Greet them and begin.")
+
+    async def _hang_up_on_machine(self, text):
+        """A recorded greeting: end at once, saying nothing, as the brief asks. The model is not always quick enough."""
+        if self._machine or self._ending_at or time.monotonic() - self._started > MACHINE_WINDOW \
+                or sum(len(t["text"].split()) for t in self.transcript if t["who"] == "agent") >= MACHINE_WORDS \
+                or not MACHINE.search(text):
+            return
+        self._machine = True
+        entry, _ = self.act("end_call", {"outcome": "voicemail", "summary": "Answering machine: hung up without a message."})
+        if entry:
+            self.actions.append(entry)
+            await self.line.show(type="action", text=entry["text"])
+        await self.line.clear()
+        self._ending_at = self._end_by = time.monotonic()
 
     async def _listen(self):
         while True:
@@ -57,7 +102,10 @@ class Conversation:
             if self._ending_at and kind in ("audio", "said"):              # still speaking: don't cut it off
                 self._last_words = True
                 self._ending_at = min(time.monotonic() + GOODBYE_SECONDS, self._end_by)
+            if self._machine:
+                continue                                # nothing more is said to a machine
             if kind == "audio":
+                self._agent_spoke = True
                 await self.line.play(event[1])
             elif kind == "interrupted":
                 self._turn_open = False
@@ -84,6 +132,8 @@ class Conversation:
             self.transcript.append(last)
             self._turn_open = True
         await self.line.show(type="text", who=who, n=len(self.transcript) - 1, text=last["text"])
+        if who == "person":
+            await self._hang_up_on_machine(last["text"])
 
     async def _use_tool(self, call_id, name, args):
         entry, answer = self.act(name, args)

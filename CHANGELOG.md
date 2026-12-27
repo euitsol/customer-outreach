@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- AI phone calls: the agent waits for their hello, hangs up on answering machines at once without a word, and no longer
+  says the report "has been sent" during the call.
 - AI agent page: finished planned calls folded under *Done*, counts of what waits, past conversations in tabs by result,
   with the company and the length of each call.
 - **Calls per day** for AI calls is set on the AI agent page (*Calling hours*) instead of only in `.env`.

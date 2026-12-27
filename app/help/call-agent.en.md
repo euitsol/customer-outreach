@@ -49,7 +49,9 @@ While you talk you see the words, and how long its last reply took.
 * On your own phone, and in a browser test, the email is only shown in the conversation under **What it did**, some seconds after the call.
 * You get a **task** instead when the address is new (it was only heard on the phone) or there is no report to send. A promised callback is always a task. Please do these soon: the person expects it.
 * Someone who asks not to be called again is not called any more.
-* An answering machine gets no message.
+* The agent waits for them to say hello before it speaks (or about two seconds of silence).
+* An answering machine gets no message: as soon as a recorded greeting is heard ("leave a message", "after the tone"), the call ends without a word and shows as *Answering machine*.
+* During the call nothing is sent yet, so the agent says it *will* email the report; the email follows afterwards.
 * One AI call at a time. These calls are real and cost money at Twilio and Google.
 
 * **Which number they see**: calls come from the number shown on the page. A phone in another country may show a different one, because phone companies there can replace it. We cannot change that.

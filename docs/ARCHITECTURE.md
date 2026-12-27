@@ -146,6 +146,11 @@ which was polling the row, returns them to Claude; Claude's next words replace t
 The two processes only share the database row. No answer in 27 seconds: Twilio apologises and hangs up by itself.
 `.../machine` ends a call answered by a machine; `/voice/status` closes the row.
 
+**Start and machines** (`voice_agent/conversation.py`): on a phone line (it has `spoke_at`) the agent is told to begin only
+after their hello (`HELLO_*`), unless it already answered by itself. A recorded greeting heard in the first
+`MACHINE_WINDOW` seconds, before the agent said `MACHINE_WORDS` words, ends the call at once as `voicemail` (`MACHINE`).
+Tool answers during a call (`call_agent._ANSWERS`) say what will happen afterwards, never that it was done.
+
 **Recording** (`voice_agent.phone.Recorder`): the caller service keeps both sides of a phone call as Twilio plays them
 (their sound sets the clock, ours is placed where it starts, an interruption drops what was not played) and writes one
 8 kHz WAV to `RECORDINGS_DIR/<agent_calls id>.wav` (volume `recordings`, shared with web) when the call ends; files older

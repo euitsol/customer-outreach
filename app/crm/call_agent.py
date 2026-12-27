@@ -277,8 +277,9 @@ def build_brief(session, script, company=None, claude=False, person=None, phone=
     if phone:
         sections.append(
             "# On the phone\n"
-            "- If you hear a recorded greeting, a menu or a beep, it is an answering machine: leave no message and call "
-            "end_call with the outcome voicemail.\n"
+            "- If you hear a recorded greeting, a menu, a beep or \"leave a message\", it is an answering machine: say "
+            "nothing at all, not even goodbye, and call end_call with the outcome voicemail at once.\n"
+            "- Wait for them to say hello before you speak.\n"
             "- When they want the website report, use send_report and say that you will email it to them. For a callback, "
             "say that a colleague will call.\n"
             "- The line can be bad: ask again when something makes no sense.\n"
@@ -328,6 +329,17 @@ _LAST_WORDS = ("The line closes as soon as you stop talking. If you have not sai
                "Otherwise say nothing more.")
 
 
+# What the agent hears back. Nothing happens during the call: the team checks it and it is done afterwards, so the agent
+# must not say that something has already been sent or booked.
+_ANSWERS = {
+    "send_report": "Noted. The report is emailed after this call. Say that you will email it to them shortly; never say it "
+                   "has been sent already.",
+    "book_callback": "Noted. Say that a colleague will call them back; do not promise an exact time unless they chose it.",
+    "mark_do_not_call": "Noted. They will not be called again. Apologise briefly, say goodbye and call end_call.",
+    "end_call": _LAST_WORDS,
+}
+
+
 def rehearse_action(name, args):
     """What a tool would do on a real call: ({name, args, text} for the log, the answer for the agent).
     In a test nothing is sent, booked or changed."""
@@ -343,7 +355,7 @@ def rehearse_action(name, args):
                             + (f" ({args['reason']})" if args.get("reason") else ""),
         "end_call": "Ended the call",
     }[name]
-    return {"name": name, "args": args, "text": text}, {"result": _LAST_WORDS if name == "end_call" else "done"}
+    return {"name": name, "args": args, "text": text}, {"result": _ANSWERS.get(name, "done")}
 
 
 # ---------------------------------------------------------------------- test conversations
