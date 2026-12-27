@@ -16,6 +16,16 @@ Filter by search text, campaign and stage.
 
 **One-to-one emails with a send time** are listed above the campaign emails when there are any. These are emails you asked Claude to send later ([API keys & Claude](/help/api-keys)). You see who gets it, when, and whether it is held back if the person replies first (*only if they haven't replied*). Click **Cancel** to stop one. Emails that failed or were held back stay in the list for a week, with the reason. They go out at the exact time you chose: the send window and daily limits are for campaigns, but *Pause all sending* stops them too.
 
+## Emails waiting for your approval
+
+After a call, the [AI agent](/help/call-agent) writes the email it promised. It is shown at the top as **Waiting for your approval**, and the number next to *Outbox* in the menu tells you how many there are. Nothing is sent before you approve it.
+
+* **Approve and send**: the email goes out as it is in the box now, within about a minute.
+* **Save changes**: keep your changes and decide later.
+* **Discard**: it is not sent.
+
+The person was told to expect an email, so don't leave it too long.
+
 ## Actions
 
 Tick rows, then:

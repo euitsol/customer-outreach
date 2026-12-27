@@ -44,8 +44,9 @@ While you talk you see the words, and how long its last reply took.
 4. **See the whole conversation** opens what was said once the call is over.
 
 * **On your own phone** it is a rehearsal: you play the company you chose, and nothing is sent or changed.
-* **People** need permission for phone calls: open the person, **Consent**, **Phone calls**, **grant**. They are only called Monday to Friday from 9:00 to 18:00 where they are.
-* **Email about the conversation**: the agent tells people it will email them, and writes that email. It waits 10 minutes in the [Outbox](/help/outbox), where you can read or cancel it, and then goes out. If they asked for the website report, its link is in it. You can switch this off in the script.
+* **People** need permission for phone calls: open the person, **Consent**, **Phone calls**, **grant**. They are only called within your **calling hours** (see below).
+* **Email about the conversation**: when they want the report, are interested or agree to a callback, the agent tells them they will get an email. The email is written after the call, from everything that was said, and **waits for your approval** in the [Outbox](/help/outbox). Read it, change it if you like, and press **Approve and send**. If they asked for the website report, its link is in it. People who said no to everything get no email. You can switch this off in the script.
+* On your own phone, and in a browser test, the email is only shown in the conversation under **What it did**, some seconds after the call.
 * You get a **task** instead when the address is new (it was only heard on the phone) or there is no report to send. A promised callback is always a task. Please do these soon: the person expects it.
 * Someone who asks not to be called again is not called any more.
 * An answering machine gets no message.
@@ -75,16 +76,25 @@ The list shows what is planned, what a call is waiting for, and the result with 
 They are on the list as **Waiting for their yes**, and the AI does not call them.
 
 1. Press **Ask on WhatsApp**. It opens the chat with a message you can change before you send it. A landline is not on WhatsApp: ask by email or phone.
-2. When they say yes, choose how they told you and press **They said yes**. This is saved as their permission, with your name. The AI then calls at the planned time, or as soon as possible in their working hours.
+2. When they say yes, choose how they told you and press **They said yes**. This is saved as their permission, with your name. The AI then calls at the planned time, or as soon as possible within your calling hours.
 3. When they say no, press **Remove**.
 
 ### They want another time
 
-Press **Change time** under the call's time, choose the new date and hour, and press **Save time**. When their clock differs from yours, choose whether you typed the time **in their time** or **in our time**. It must be Monday to Friday, 9:00 to 18:00 where they are. Change the time first and then press **They said yes**: if the planned time has already passed, the AI calls as soon as it can after the yes.
+Press **Change time** under the call's time, choose the new date and hour, and press **Save time**. When their clock differs from yours, choose whether you typed the time **in their time** or **in our time**. It must be within your calling hours, on their clock. Change the time first and then press **They said yes**: if the planned time has already passed, the AI calls as soon as it can after the yes.
 
 ### Before you press They said yes
 
 Press **They said yes** only after a real yes. People who opted out of your emails, WhatsApp messages or calls cannot be put on the list.
+
+## Set your calling hours
+
+Under **Calling hours** on the AI agent page, tick the days and set the times at which the AI may call people, then press **Save**. At first this is Monday to Friday, 9:00 to 18:00.
+
+* The times count **where the person is**: 9:00 means 9:00 on their clock, not yours.
+* A planned call outside these hours is not lost: it waits for the next open time.
+* Your own phones can be called at any time.
+* Some countries have rules about sales calls in the evening, at weekends and on public holidays. Check them before you choose longer hours. The AI does not know public holidays.
 
 ## Improve it with Claude
 
@@ -95,7 +105,7 @@ When Claude is connected ([API keys](/help/api-keys)) it can read all conversati
 When Claude is connected to the CRM ([API keys](/help/api-keys)), it can phone somebody and do the talking itself, using one of your scripts. Ask for example: "Call my phone with the website review script."
 
 * Claude may ring **your own phones** (listed under [Calls](/help/calls), *When someone calls*) at any time.
-* It may ring **people who agreed to phone calls**, Monday to Friday from 9:00 to 18:00 where they are. Record their permission on their page: **Consent**, **Phone calls**, **grant**.
+* It may ring **people who agreed to phone calls**, within your calling hours. Record their permission on their page: **Consent**, **Phone calls**, **grant**.
 * Every call starts by saying that it is an AI assistant and who it calls for.
 * Claude needs some seconds to think before each answer. If that takes long, the person hears "One moment, please."
 * In Claude, allow the call tools without asking each time. Otherwise the person waits while you approve.

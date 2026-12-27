@@ -61,6 +61,7 @@ PAGESPEED_API_KEY = os.environ.get("PAGESPEED_API_KEY", "")
 # the browser to it.
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 GEMINI_LIVE_MODEL = os.environ.get("GEMINI_LIVE_MODEL", "") or "gemini-live-1"
+GEMINI_TEXT_MODEL = os.environ.get("GEMINI_TEXT_MODEL", "") or "gemini-flash-lite-latest"      # writes the email after a call
 CALL_AGENT_PORT = int(os.environ.get("CALL_AGENT_PORT") or 8093)
 CALL_AGENT_WS_URL = os.environ.get("CALL_AGENT_WS_URL", "")                  # empty: worked out from the panel's address
 CALL_AGENT_MAX_SESSIONS = int(os.environ.get("CALL_AGENT_MAX_SESSIONS") or 3)   # conversations at the same time

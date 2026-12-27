@@ -8,7 +8,9 @@ dict message, or None when they hung up), `play(pcm)`, `clear()` (drop speech th
 import asyncio
 import time
 
-GOODBYE_SECONDS = 6          # after end_call: time for the last words
+GOODBYE_SECONDS = 6          # after end_call: longest silence before the line closes
+GOODBYE_LIMIT = 20           # ... and the longest goodbye
+GOODBYE_STARTS = 2.5         # a turn can end with end_call and the goodbye still follow: wait this long for it
 WRAP_UP_SECONDS = 30         # warning before the time limit
 MAX_DELAYS = 500
 
@@ -19,7 +21,8 @@ class Conversation:
         self.line, self.model, self.max_seconds, self.act = line, model, max_seconds, act
         self.transcript, self.actions, self.delays = [], [], []
         self._turn_open = False
-        self._ending_at = None
+        self._ending_at = self._end_by = None      # after end_call: when the line closes, at the latest
+        self._last_words = False
 
     async def run(self):
         """Talk until the end. Returns how it stopped: ended | hung_up | time_limit. Raises ModelError."""
@@ -51,19 +54,25 @@ class Conversation:
     async def _speak(self):
         async for event in self.model.events():
             kind = event[0]
+            if self._ending_at and kind in ("audio", "said"):              # still speaking: don't cut it off
+                self._last_words = True
+                self._ending_at = min(time.monotonic() + GOODBYE_SECONDS, self._end_by)
             if kind == "audio":
                 await self.line.play(event[1])
             elif kind == "interrupted":
                 self._turn_open = False
-                await self.line.clear()
+                if not self._ending_at:                                     # their "bye" must not swallow ours
+                    await self.line.clear()
             elif kind in ("heard", "said"):
                 await self._write("person" if kind == "heard" else "agent", event[1])
             elif kind == "tool":
                 await self._use_tool(*event[1:])
             elif kind == "turn_end":
                 self._turn_open = False
-                if self._ending_at:
+                if self._last_words:
                     return "ended"
+                if self._ending_at:
+                    self._ending_at = min(self._ending_at, time.monotonic() + GOODBYE_STARTS)
 
     async def _write(self, who, text):
         """Transcripts arrive in pieces: join them into one entry per turn."""
@@ -81,8 +90,9 @@ class Conversation:
         if entry:
             self.actions.append(entry)
             await self.line.show(type="action", text=entry["text"])
-            if name == "end_call":
+            if name == "end_call" and not self._ending_at:
                 self._ending_at = time.monotonic() + GOODBYE_SECONDS
+                self._end_by = time.monotonic() + GOODBYE_LIMIT
         await self.model.answer_tool(call_id, name, answer)
 
     async def _clock(self):

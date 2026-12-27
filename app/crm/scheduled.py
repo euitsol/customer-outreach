@@ -1,7 +1,10 @@
 """One-to-one emails that go out later (a follow-up in three days, a proposal on Monday at 9:00).
 
 Created by Claude over MCP, sent by the worker with `conversations.send`, so opt-outs, the thread, the mailbox
-choice and the inbox log are the same as for an email sent now. Campaigns have their own schedule."""
+choice and the inbox log are the same as for an email sent now. Campaigns have their own schedule.
+
+Emails the AI agent promised on the phone start as `draft`: the worker never sends those. Somebody reads them in the
+Outbox first (`approve`)."""
 import traceback
 from datetime import timedelta
 
@@ -10,7 +13,7 @@ from app.clock import utcnow
 from app.crm import audit, conversations as conv_svc
 from app.models import Conversation, ConversationMessage, ScheduledEmail
 
-STATUSES = ("scheduled", "sending", "sent", "skipped", "failed", "cancelled")
+STATUSES = ("draft", "scheduled", "sending", "sent", "skipped", "failed", "cancelled")
 MAX_ATTEMPTS = 3
 MAX_AHEAD = timedelta(days=366)
 STUCK_AFTER = timedelta(minutes=15)
@@ -51,9 +54,11 @@ def _check_subject(session, person, subject):
         raise ValueError("subject is required: there is no earlier email with this person to reply to.")
 
 
-def create(session, person, *, body, send_at, only_if_no_reply, subject=None, mailbox_id=None, actor=None):
+def create(session, person, *, body, send_at, only_if_no_reply, subject=None, mailbox_id=None, actor=None, draft=False):
+    """`draft`: not sent before somebody approved it; `send_at` then only says when it was written."""
     subject, body = (subject or "").strip() or None, (body or "").strip()
-    _check_time(send_at, utcnow())
+    if not draft:
+        _check_time(send_at, utcnow())
     _check_text(subject, body)
     conv_svc.check_allowed(session, person, "email")
     _check_mailbox(session, mailbox_id)
@@ -63,18 +68,18 @@ def create(session, person, *, body, send_at, only_if_no_reply, subject=None, ma
     if twin:
         raise ValueError(f"This email is already scheduled for that time (id {twin.id}).")
     row = ScheduledEmail(person_id=person.id, mailbox_id=mailbox_id, subject=subject, body=body, send_at=send_at,
-                         only_if_no_reply=bool(only_if_no_reply), status="scheduled", attempts=0,
+                         only_if_no_reply=bool(only_if_no_reply), status="draft" if draft else "scheduled", attempts=0,
                          created_by=(actor.description if actor else "system")[:200])
     session.add(row)
     session.flush()
-    audit.record(session, actor, "schedule", "scheduled_email", row.id,
+    audit.record(session, actor, "draft" if draft else "schedule", "scheduled_email", row.id,
                  {"person_id": person.id, "subject": subject, "send_at": send_at})
     return row
 
 
-def _change(session, row, values):
+def _change(session, row, values, was=("draft", "scheduled")):
     """Change a row only while it is still waiting: the worker may pick it up at any moment."""
-    n = (session.query(ScheduledEmail).filter(ScheduledEmail.id == row.id, ScheduledEmail.status == "scheduled")
+    n = (session.query(ScheduledEmail).filter(ScheduledEmail.id == row.id, ScheduledEmail.status.in_(was))
          .update({**values, "updated_at": utcnow()}, synchronize_session=False))
     session.expire(row)
     if not n:
@@ -107,6 +112,24 @@ def update(session, row, *, subject=None, body=None, send_at=None, only_if_no_re
     return row
 
 
+def approve(session, row, *, subject, body, actor=None):
+    """Somebody read the draft, as it is now or with their changes: send it with the worker's next round."""
+    subject, body = (subject or "").strip() or None, (body or "").strip()
+    _check_text(subject, body)
+    _check_subject(session, row.person, subject)
+    conv_svc.check_allowed(session, row.person, "email")
+    _change(session, row, {"status": "scheduled", "send_at": utcnow(), "subject": subject, "body": body}, was=("draft",))
+    audit.record(session, actor, "approve", "scheduled_email", row.id, {"person_id": row.person_id, "subject": subject})
+    return row
+
+
+def rewrite(session, row, old, new):
+    """Replace the text of a draft, unless somebody changed, approved or discarded it in the meantime."""
+    return bool(session.query(ScheduledEmail).filter(ScheduledEmail.id == row.id, ScheduledEmail.status == "draft",
+                                                     ScheduledEmail.body == old)
+                .update({"body": new, "updated_at": utcnow()}, synchronize_session=False))
+
+
 def cancel(session, row, actor=None):
     _change(session, row, {"status": "cancelled"})
     audit.record(session, actor, "cancel", "scheduled_email", row.id, {"person_id": row.person_id})
@@ -124,6 +147,10 @@ def query(session, status=None, person_id=None):
     if person_id:
         q = q.filter(ScheduledEmail.person_id == int(person_id))
     return q.order_by(ScheduledEmail.send_at, ScheduledEmail.id)
+
+
+def drafts(session):
+    return session.query(ScheduledEmail).filter(ScheduledEmail.status == "draft").order_by(ScheduledEmail.id).limit(100).all()
 
 
 def for_panel(session, now=None):

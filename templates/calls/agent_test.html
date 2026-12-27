@@ -25,9 +25,9 @@
       {% if not call.by_claude %}<dt>Reply wait</dt><dd>{% if call.reply_ms is not none %}{{ '%.1f'|format(call.reply_ms / 1000) }} s (typical){% else %}-{% endif %}</dd>{% endif %}
     </dl>
     {% if call.summary %}<p class="small mt1">{{ call.summary }}</p>{% endif %}
-    {% if call.actions %}<h3 class="mt2">What it did</h3><ul class="small" style="padding-left:18px">{% for a in call.actions %}<li>{{ a.text }}</li>{% endfor %}</ul>
+    {% if call.actions %}<h3 class="mt2">What it did</h3><ul class="small" style="padding-left:18px">{% for a in call.actions %}<li style="white-space:pre-line">{{ a.text }}{% if a.email_id %} (<a href="{{ url_for('outbox.index') }}#approve">open the Outbox</a>){% endif %}</li>{% endfor %}</ul>
     {% if 'Would ' in call.actions|map(attribute='text')|join(' ') %}<p class="small muted">Nothing was sent or changed: this was a test.</p>{% endif %}{% endif %}
   </div>
 </div>
 {% endblock %}
-{% block scripts %}{% if call.status in ('waiting', 'live') %}<script src="{{ url_for('static', filename='agent-live.js') }}?v=2"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if call.status in ('waiting', 'live') %}<script src="{{ url_for('static', filename='agent-live.js') }}?v=3"></script>{% endif %}{% endblock %}

@@ -540,7 +540,7 @@ class ScheduledEmail(Base):
     body = Column(Text, nullable=False)                               # plain text or a designed HTML email
     send_at = Column(DateTime, nullable=False)
     only_if_no_reply = Column(Boolean, nullable=False, default=False)  # skip when the person wrote in the meantime
-    status = Column(String(15), nullable=False, default="scheduled")  # scheduled|sending|sent|skipped|failed|cancelled
+    status = Column(String(15), nullable=False, default="scheduled")  # draft|scheduled|sending|sent|skipped|failed|cancelled
     attempts = Column(Integer, nullable=False, default=0)
     error = Column(Text)
     sent_at = Column(DateTime)

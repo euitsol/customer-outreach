@@ -7,7 +7,7 @@ from sqlalchemy.orm import selectinload
 from app import config, settings as app_settings
 from app.channels import voice
 from app.clock import utcnow
-from app.crm import agent_phone, call_agent, claude_calls, planned_calls
+from app.crm import agent_phone, call_agent, claude_calls, planned_calls, scheduled
 from app.models import AgentCall, Call, CallScript, Company, Person, PlannedCall
 from app.views.common import actor, current_user, db, err, form_ids, get_or_404, int_arg, ok, paginate, settings_now
 
@@ -19,6 +19,7 @@ def index():
     sess = db()
     if call_agent.close_stale(sess):
         sess.commit()
+    hours = claude_calls.hours(sess)
     tests = (sess.query(AgentCall).options(selectinload(AgentCall.script), selectinload(AgentCall.company),
                                            selectinload(AgentCall.user),
                                            selectinload(AgentCall.call).selectinload(Call.person)).order_by(AgentCall.id.desc()))
@@ -26,11 +27,11 @@ def index():
                            page=paginate(tests, 25), ready=call_agent.configured(), outcomes=call_agent.OUTCOMES,
                            model=config.GEMINI_LIVE_MODEL, script_id=int_arg("script_id"),
                            ws_url=config.CALL_AGENT_WS_URL, ws_port=config.CALL_AGENT_PORT,
-                           voice_ready=voice.configured(), own_phones=claude_calls.own_phones(sess), hours=claude_calls.HOURS,
+                           voice_ready=voice.configured(), own_phones=claude_calls.own_phones(sess), hours=hours, days=claude_calls.DAYS,
                            caller_id=config.TWILIO_VOICE_FROM, planned=planned_calls.for_panel(sess), ask=planned_calls.ask, now=utcnow(),
                            our_zone=settings_now()["timezone"],
                            time_field=lambda p: planned_calls.time_field(p, settings_now()), said_yes=planned_calls.SAID_YES,
-                           there=lambda p: claude_calls.where(p.person, at=p.call_at) if p.person else None)
+                           there=lambda p: claude_calls.where(p.person, at=p.call_at, hours=hours) if p.person else None)
 
 
 @bp.route("/calls/agent/balance.json")
@@ -51,9 +52,10 @@ def companies():
     term = (request.args.get("q") or "").strip()
     if len(term) < 2:
         return jsonify(companies=[])
+    hours = claude_calls.hours(db())
     return jsonify(companies=[{"id": c.id, "name": c.name, "site": c.domain or c.website,
                                "email": call_agent.email_on_file(db(), company=c),
-                               "where": claude_calls.where(call_agent.contact(db(), company=c), c),
+                               "where": claude_calls.where(call_agent.contact(db(), company=c), c, hours=hours),
                                "problems": p.issue_count if p is not None and p.checked_at else None}
                               for c, p in call_agent.company_search(db(), term)])
 
@@ -152,7 +154,8 @@ def live():
         rows.append(also)
     recent = sess.query(AgentCall.id, AgentCall.status, AgentCall.outcome).order_by(AgentCall.id.desc()).limit(25).all()
     plans = sess.query(PlannedCall.id, PlannedCall.status, PlannedCall.note, PlannedCall.call_at).order_by(PlannedCall.id.desc()).limit(100).all()
-    stamp = hashlib.sha256(repr((recent, plans)).encode()).hexdigest()[:16]
+    drafts = [e.id for e in scheduled.drafts(sess)]
+    stamp = hashlib.sha256(repr((recent, plans, drafts)).encode()).hexdigest()[:16]
     return jsonify(calls=[_live_view(r) for r in rows], stamp=stamp)
 
 
@@ -202,7 +205,7 @@ def agreed(row_id):
     try:
         planned_calls.agreed(sess, row, request.form.get("how"), actor())
         sess.commit()
-        ok(f"Saved. The AI agent will call {row.person.display_name}, in working hours where they are.")
+        ok(f"Saved. The AI agent will call {row.person.display_name}, within your calling hours, on their clock.")
     except ValueError as e:
         sess.rollback()
         err(str(e))
@@ -237,6 +240,20 @@ def cancel_plan(row_id):
         sess.rollback()
         err(str(e))
     return redirect(url_for("call_agent.index") + "#planned")
+
+
+@bp.route("/calls/agent/hours", methods=["POST"])
+def save_hours():
+    """The days and times at which an AI may call people, on their clock."""
+    sess, form = db(), request.form
+    try:
+        claude_calls.save_hours(sess, form.getlist("days"), form.get("start"), form.get("end"), actor())
+        sess.commit()
+        ok(f"Saved. The AI calls people {claude_calls.hours(sess)['text']}, on their clock.")
+    except ValueError as e:
+        sess.rollback()
+        err(str(e))
+    return redirect(url_for("call_agent.index") + "#hours")
 
 
 @bp.route("/calls/agent/tests/<int:call_id>")

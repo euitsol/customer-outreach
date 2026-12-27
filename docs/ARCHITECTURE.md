@@ -23,6 +23,7 @@ app/
     calls.py           softphone calls: approve + log a call, Twilio progress, call log
     call_agent.py      AI calling agent: scripts, the brief, its tools (only written down in a test), tickets, test log
     claude_calls.py    phone calls on which Claude talks over MCP: who an AI may call (`approve`), turns, ending
+    call_email.py      the email after an AI call: standard text, better one by the text model, rehearsal view
     agent_phone.py     phone calls by the AI agent (Gemini): start, stop, store, the summary email and tasks afterwards
     planned_calls.py   calls for the agent with a time: plan, cancel, the worker's queue
     custom_fields.py   definitions + typed coercion of values into `attributes`
@@ -127,13 +128,15 @@ the transcript → tool calls go to `call_agent.rehearse_action`, which only des
 `call_agent.finish`.
 
 **Phone call by the AI agent** (`views/call_agent` → `crm/agent_phone` → `app/caller.py`): `claude_calls.approve` (do-not-contact,
-recorded consent or our own phone, working hours, one at a time) → Twilio rings → answered: Twilio asks
+recorded consent or our own phone, calling hours from the settings `ai_call_*` on the clock of the person called, one at a time) → Twilio rings → answered: Twilio asks
 `/webhooks/twilio/voice/agent/<id>` and gets `<Connect><Stream>` to the same `/agent-audio` WebSocket, with a one-time ticket
 → `PhoneLine` + the same `Conversation` as in the browser (8 kHz up; 24 kHz speech reduced to 8 kHz mu-law down) → the
 agent's last words are awaited with a Twilio mark → `agent_phone.finish` stores it and, unless it was our own phone, turns
-keeps its promises: the summary email becomes a `scheduled_emails` row 10 minutes ahead (a task when the address is new or
+keeps its promises: the promised email becomes a `scheduled_emails` draft with a standard text (a task when the address is new or
 there is no report), a callback a task, an opt-out revoked consent → Twilio asks `.../after` and hangs up (with an apology when
-something broke).
+something broke). Once the line is closed, the caller process has Google's text model (`GEMINI_TEXT_MODEL`) write the email
+from the whole transcript (`crm/call_email.improve`); a text with links, amounts or gaps is refused and the standard one stays.
+Drafts are never sent by the worker: `scheduled.approve` (Outbox) turns them into `scheduled`.
 
 **Phone call by Claude** (`mcp_server` → `crm/claude_calls` ↔ `views/webhooks`): `start_ai_call` applies `calls.start` and
 `check_allowed`, writes `calls` + `agent_calls` rows and rings through Twilio's REST API → answered: Twilio asks

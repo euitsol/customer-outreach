@@ -153,13 +153,14 @@ def nav_counts():
     if "nav" not in g:
         from sqlalchemy import func
         from app.crm import conversations
-        from app.models import Message, Task
+        from app.models import Message, ScheduledEmail, Task
         sess = db()
         try:
             now = utcnow()
             g.nav = {
                 "failed": sess.query(func.count(Message.id)).filter(Message.status == "failed").scalar() or 0,
                 "queued": sess.query(func.count(Message.id)).filter(Message.queued == True).scalar() or 0,  # noqa: E712
+                "drafts": sess.query(func.count(ScheduledEmail.id)).filter(ScheduledEmail.status == "draft").scalar() or 0,
                 "paused": settings_now()["sending_paused"],
                 "unread": conversations.unread_total(sess),
                 "tasks_due": sess.query(func.count(Task.id)).filter(
@@ -167,7 +168,7 @@ def nav_counts():
             }
         except Exception:
             sess.rollback()
-            g.nav = {"failed": 0, "queued": 0, "paused": False, "unread": 0, "tasks_due": 0}
+            g.nav = {"failed": 0, "queued": 0, "drafts": 0, "paused": False, "unread": 0, "tasks_due": 0}
     return g.nav
 
 

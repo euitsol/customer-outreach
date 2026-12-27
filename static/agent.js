@@ -256,7 +256,7 @@
     const place = el("there");
     findPeople(person, people, p => {
       personId = String(p.id); person.value = p.name;
-      place.textContent = there(p.where) + (p.where.open === false ? " · outside working hours, plan the call instead" : "");
+      place.textContent = there(p.where) + (p.where.open === false ? " · outside your calling hours, plan the call instead" : "");
       place.style.color = p.where.open === false ? "var(--warn)" : "";
       place.hidden = !place.textContent;
     }, () => { personId = ""; place.hidden = true; });

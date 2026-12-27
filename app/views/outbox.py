@@ -158,7 +158,31 @@ def _outbox_context(campaign=None):
 
 @bp.route("/outbox")
 def index():
-    return render_template("outbox.html", scoped=False, planned=scheduled_svc.for_panel(db()), **_outbox_context())
+    return render_template("outbox.html", scoped=False, planned=scheduled_svc.for_panel(db()), drafts=scheduled_svc.drafts(db()),
+                           **_outbox_context())
+
+
+@bp.route("/outbox/drafts/<int:sid>", methods=["POST"])
+def draft(sid):
+    """An email the AI agent wrote after a call: send it as it is in the form now, or keep the changes for later."""
+    sess, form = db(), request.form
+    row = get_or_404(ScheduledEmail, sid)
+    text = dict(subject=form.get("subject"), body=(form.get("body") or "").replace("\r\n", "\n"))
+    try:
+        if form.get("action") == "send":
+            scheduled_svc.approve(sess, row, actor=actor(), **text)
+            done = f"Approved. The email to {row.person.display_name} goes out within a minute."
+            if settings_now()["sending_paused"]:
+                done = "Approved, but all sending is paused: it goes out when you switch sending on again."
+        else:
+            scheduled_svc.update(sess, row, actor=actor(), **text)
+            done = "Saved. It still waits for your approval."
+        sess.commit()
+        ok(done)
+    except ValueError as e:
+        sess.rollback()
+        err(str(e))
+    return redirect(url_for("outbox.index") + "#approve")
 
 
 @bp.route("/outbox/scheduled/<int:sid>/cancel", methods=["POST"])

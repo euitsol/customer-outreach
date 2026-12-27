@@ -21,7 +21,7 @@ from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocketDisconnect
 
 from app import config
-from app.crm import agent_phone, call_agent
+from app.crm import agent_phone, call_agent, call_email
 from app.db import SessionLocal, init_db
 from app.voice_agent.conversation import Conversation
 from app.voice_agent.gemini import MIC_RATE, GeminiSession, ModelError
@@ -149,6 +149,23 @@ async def _talk(line, call, store=call_agent.finish):
         await line.show(type="ended", how=stopped)
 
 
+def _finish_test(session, call_id, **result):
+    """A browser test is over: store it, with the email as it would be."""
+    row = call_agent.finish(session, call_id, **result)
+    if row is not None:
+        call_email.rehearsed(session, row)
+
+
+async def _write_email(call_id):
+    """After the line is closed: nobody waits for this, and without it the standard text stays."""
+    try:
+        done = await asyncio.to_thread(call_email.improve, _in_session, call_id)
+        if done:
+            print(f"ai agent {call_id}: {done}", flush=True)
+    except Exception:  # noqa: BLE001
+        print("ai agent email error:", traceback.format_exc(), flush=True)
+
+
 async def agent_audio(ws):
     await ws.accept()
     line = BrowserLine(ws)
@@ -158,7 +175,7 @@ async def agent_audio(ws):
         return await _refuse(ws, "The browser did not identify itself.")
     if hello is None:
         return
-    store = call_agent.finish
+    store = _finish_test
     if isinstance(hello, dict) and hello.get("event") == "connected":           # Twilio: a phone call
         line, store = PhoneLine(ws), agent_phone.finish
         try:
@@ -181,6 +198,7 @@ async def agent_audio(ws):
         await ws.close()
     except (RuntimeError, WebSocketDisconnect):
         pass                                        # already closed from the other side
+    await _write_email(call["id"])
 
 
 async def healthz(request):

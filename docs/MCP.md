@@ -86,7 +86,7 @@ The server must be reachable over HTTPS.
 | `list_conversations`, `get_conversation` | read | Inbox threads and messages; WhatsApp 24h window status |
 | `send_message` | **send** | Email or WhatsApp a person now (respects opt-outs, do-not-contact, 24h rule). Optional `mailbox_id` picks the sending mailbox |
 | `schedule_email` | **send** | One-to-one email at a set time; `only_if_no_reply` holds a follow-up back when the person writes first |
-| `list_scheduled_emails` | read | What is waiting, sent, skipped, failed or cancelled |
+| `list_scheduled_emails` | read | What is waiting, sent, skipped, failed or cancelled; `draft`: written after an AI call, only you can approve it (Outbox) |
 | `update_scheduled_email` | **send** | Change the time, text or conditions of an email that is still waiting |
 | `cancel_scheduled_email` | write | Cancel one that is still waiting |
 | `list_call_scripts` | read | Call scripts, and the team's own phones that may always be rung |
@@ -148,7 +148,7 @@ down the answers. "Call my phone with the website review script and pretend I am
 * **Allow the tools first.** Claude's app may ask you to approve every tool use. During a call that leaves the person in
   silence, so set `ai_call_turn` and `end_ai_call` to *always allow*. The key needs `send`.
 * **Who can be called**: your own phones (*Calls > When someone calls*) at any time, and people whose permission for
-  phone calls is recorded (person page > Consent > Phone calls > grant), Monday to Friday 9:00 to 18:00 where they are.
+  phone calls is recorded (person page > Consent > Phone calls > grant), within the calling hours set on the AI agent page (on their clock).
   Claude cannot record that permission itself. Do-not-contact rules apply as everywhere.
 * With `own_phone` and a `company_id` you play that customer. Claude knows the email address on file and confirms it
   instead of asking for it.

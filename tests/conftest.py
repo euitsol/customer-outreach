@@ -12,3 +12,18 @@ os.environ.update(
     MIN_DELAY_SECONDS="0", MAX_DELAY_SECONDS="0", MAX_PER_DAY="500",
 )
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def no_waiting_and_no_text_model(monkeypatch):
+    """The end of a conversation is not waited for, and no test asks Google for an email text."""
+    from app.crm import call_email
+    from app.voice_agent import conversation, gemini
+
+    def write(instructions, material):
+        raise gemini.ModelError("no text model in tests")
+    monkeypatch.setattr(conversation, "GOODBYE_STARTS", 0.05)
+    monkeypatch.setattr(gemini, "write", write)
+    monkeypatch.setattr(call_email, "PAUSES", (0, 0))

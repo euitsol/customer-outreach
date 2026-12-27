@@ -491,9 +491,10 @@ async def plan_ai_calls(script_id: int, ctx: Context, person_ids: list[int] | No
     """Let the AI agent phone people with a script, one after the other: the agent talks, not you. call_at: when to start
     (ISO 8601, UTC or with an offset); without it, as soon as possible. People without recorded permission for phone
     calls are put on the list as `waiting` and are not called until the user has recorded their yes in the panel
-    (Calls > AI agent > Planned calls); you can't record it. The time must be working hours where they are; if one
+    (Calls > AI agent > Planned calls); you can't record it. The time must be within the user's calling hours (AI agent page), on the clock where they are; if one
     can't be planned, nothing is and all reasons are given. Instead of people: own_phone (a team number, with
-    company_id to play that customer). Afterwards the promised email goes out after 10 minutes (list_scheduled_emails).
+    company_id to play that customer). Afterwards the promised email is written as a draft; only the
+    user can approve it, in the panel's Outbox (list_scheduled_emails with status draft shows it).
     Only when the user asked for these calls. Requires the 'send' permission."""
     return await run(ctx, "send", actions.plan_ai_calls, script_id, person_ids, call_at, own_phone, company_id)
 
@@ -508,7 +509,7 @@ async def list_planned_calls(ctx: Context, status: str = "planned", limit: int =
 @server.tool(annotations=OUTWARD)
 async def reschedule_planned_call(planned_call_id: int, call_at: str, ctx: Context) -> dict:
     """Give a planned or waiting call another time, for example the one the person proposed. call_at: ISO 8601, UTC or
-    with an offset; it must be working hours where they are. Whoever has not agreed yet stays `waiting`. Tell the user the
+    with an offset; it must be within the calling hours, on the clock where they are. Whoever has not agreed yet stays `waiting`. Tell the user the
     new time as `their_time` and `call_at_local`. Requires the 'send' permission."""
     return await run(ctx, "send", actions.reschedule_planned_call, planned_call_id, call_at)
 
@@ -523,7 +524,7 @@ async def cancel_planned_call(planned_call_id: int, ctx: Context) -> dict:
 async def start_ai_call(script_id: int, ctx: Context, person_id: int | None = None, own_phone: str | None = None,
                         opening: str | None = None, company_id: int | None = None, without_report: bool = False) -> dict:
     """Ring somebody by phone from the server; you then hold the conversation with ai_call_turn. Give a person_id (their
-    permission for phone calls must be recorded in the CRM, and it must be working hours where they are) or
+    permission for phone calls must be recorded in the CRM, and it must be within the calling hours where they are) or
     own_phone (one of the team's own numbers from list_call_scripts, any time, to try things out; with company_id
     the user plays that customer). The call opens with
     "Hello, this is an AI assistant calling for <company>." and the script's opening, or yours (`opening`).
@@ -672,7 +673,8 @@ async def schedule_email(person_id: int, send_at: str, body: str, only_if_no_rep
 @server.tool(annotations=READ)
 async def list_scheduled_emails(ctx: Context, status: str = "scheduled", person_id: int | None = None,
                                 include_body: bool = False, limit: int = 50) -> dict:
-    """One-to-one emails made with schedule_email, soonest first. status: scheduled | sending | sent | skipped
+    """One-to-one emails made with schedule_email, soonest first. status: draft (written after an AI call; only
+    the user can approve it, in the panel) | scheduled | sending | sent | skipped
     (the person replied first) | failed | cancelled | all. Campaign emails are not here (see get_campaign)."""
     return await run(ctx, "read", actions.list_scheduled_emails, status, person_id, include_body, limit)
 
@@ -681,8 +683,8 @@ async def list_scheduled_emails(ctx: Context, status: str = "scheduled", person_
 async def update_scheduled_email(scheduled_id: int, ctx: Context, send_at: str | None = None,
                                  subject: str | None = None, body: str | None = None,
                                  only_if_no_reply: bool | None = None, mailbox_id: int | None = None) -> dict:
-    """Change an email that is still waiting to be sent: its time, text or conditions. Only the fields you pass
-    change. Requires the 'send' permission."""
+    """Change an email that is still waiting to be sent, or a draft: its time, text or conditions. Only the fields you
+    pass change; a draft stays a draft. Requires the 'send' permission."""
     return await run(ctx, "send", actions.update_scheduled_email, scheduled_id, send_at, subject, body,
                      only_if_no_reply, mailbox_id)
 

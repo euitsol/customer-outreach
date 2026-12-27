@@ -1040,7 +1040,7 @@ def get_ai_conversation(session, conversation_id, include_brief=False):
 
 def _planned_view(session, r):
     from app.crm import claude_calls
-    there = claude_calls.where(r.person, at=r.call_at) if r.person else {}
+    there = claude_calls.where(r.person, at=r.call_at, hours=claude_calls.hours(session)) if r.person else {}
     return {"id": r.id, "person": {"id": r.person.id, "name": r.person.display_name} if r.person else None,
             "their_place": there.get("place"), "their_time": there.get("time"), "own_phone": r.own_phone, "script": {"id": r.script.id, "name": r.script.name}, "status": r.status, "note": r.note,
             "call_at": r.call_at.isoformat(), "call_at_local": _local(session, r.call_at), "created_by": r.created_by,

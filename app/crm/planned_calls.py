@@ -25,7 +25,7 @@ OPEN = ("waiting", "planned", "calling")
 MAX_PEOPLE = 50
 MAX_AHEAD = timedelta(days=90)
 WEBSITE_WAIT = timedelta(minutes=4)      # then the call is made without the report
-GIVE_UP = timedelta(days=3)              # still not possible (weekend, limit): don't surprise them much later
+GIVE_UP_DAYS = 3                         # still not possible (weekend, limit): don't surprise them much later
 STUCK_AFTER = timedelta(minutes=5)
 SAID_YES = {"whatsapp": "on WhatsApp", "email": "by email", "phone": "on the phone", "in_person": "in person"}
 
@@ -86,7 +86,7 @@ def _check(session, person, when):
         if out:
             raise ValueError(f"opted out ({', '.join(out)}), so don't ask them for a call.")
     if when is not None:
-        claude_calls.check_hours(normalize.phone(number), when)
+        claude_calls.check_hours(session, normalize.phone(number), when)
     if session.query(PlannedCall.id).filter(PlannedCall.person_id == person.id,
                                             PlannedCall.status.in_(OPEN)).first():
         raise ValueError("already has a planned call.")
@@ -167,7 +167,7 @@ def reschedule(session, row, call_at, actor=None, now=None):
         raise ValueError("Write the new time as date and hour.")
     _check_time(call_at, now or utcnow())
     if row.person is not None:
-        claude_calls.check_hours(normalize.phone(calls.number_for(row.person)), call_at)
+        claude_calls.check_hours(session, normalize.phone(calls.number_for(row.person)), call_at)
     before = row.call_at
     if not any(_change(session, row, {"call_at": call_at, "note": None}, was=s) for s in ("waiting", "planned")):
         raise ValueError(f"The time can't be changed any more: this call is {row.status}.")
@@ -233,9 +233,10 @@ def run_due(session, now=None):
         return None
     due = (session.query(PlannedCall).filter(PlannedCall.status == "planned", PlannedCall.call_at <= now)
            .order_by(PlannedCall.call_at, PlannedCall.id).limit(50).all())
+    patience = max(GIVE_UP_DAYS, claude_calls.longest_break(claude_calls.hours(session)) + 1)     # at least until the next open day
     for row in due:
-        if now - row.call_at > GIVE_UP:
-            _change(session, row, {"status": "skipped", "note": f"Not possible for {GIVE_UP.days} days. {row.note or ''}".strip()})
+        if now - row.call_at > timedelta(days=patience):
+            _change(session, row, {"status": "skipped", "note": f"Not possible for {patience} days. {row.note or ''}".strip()})
             session.commit()
             continue
         ready = call_agent.website_ready(session, _company(row))

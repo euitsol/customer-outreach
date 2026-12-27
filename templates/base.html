@@ -34,7 +34,7 @@
       <a href="{{ url_for('campaigns.index') }}" class="{{ 'active' if ep.startswith('campaigns.') or (ep in ('enrollments.in_campaign','outbox.in_campaign')) }}">{{ icon('send') }} Campaigns</a>
       <a href="{{ url_for('enrollments.index') }}" class="{{ 'active' if ep.startswith('enrollments.') and ep != 'enrollments.in_campaign' }}">{{ icon('users') }} Enrollments</a>
       <a href="{{ url_for('outbox.index') }}" class="{{ 'active' if ep in ('outbox.index','outbox.action') }}">{{ icon('inbox') }} Outbox
-        {% if nav.failed %}<span class="count bad" title="Failed emails">{{ nav.failed }}</span>{% elif nav.queued %}<span class="count">{{ nav.queued }}</span>{% endif %}</a>
+        {% if nav.drafts %}<span class="count bad" title="Emails waiting for your approval">{{ nav.drafts }}</span>{% elif nav.failed %}<span class="count bad" title="Failed emails">{{ nav.failed }}</span>{% elif nav.queued %}<span class="count">{{ nav.queued }}</span>{% endif %}</a>
       <a href="{{ url_for('outbox.activity') }}" class="{{ 'active' if ep.startswith('outbox.activity') }}">{{ icon('activity') }} Activity</a>
       <a href="{{ url_for('reports.index') }}" class="{{ 'active' if ep.startswith('reports.') }}">{{ icon('chart') }} Reports</a>
       <a href="{{ url_for('imports.upload') }}" class="{{ 'active' if ep.startswith('imports.') }}">{{ icon('upload') }} Import</a>

@@ -230,9 +230,10 @@ browser. Pick a company and it knows the confirmed problems of that website. It 
 sending the report or booking a callback is only written down. Each test keeps the text, the result and the reply time.
 
 **Calls by the AI agent.** On the same page, *Let it phone* rings your own phone (a rehearsal) or a person whose permission
-for phone calls is recorded (person page > *Consent* > *Phone calls* > *grant*), in working hours. It knows their name, business, email
-address and website report (made first when missing). It tells them they will get an email about the conversation, which
-waits 10 minutes in the Outbox before it goes out; a promised callback becomes a task. *Planned calls* rings several people
+for phone calls is recorded (person page > *Consent* > *Phone calls* > *grant*), within the *Calling hours* you set on the page. It knows their name, business, email
+address and website report (made first when missing). When they are
+interested it tells them they will get an email; it is written after the call and waits in the *Outbox* until you press
+*Approve and send*; a promised callback becomes a task. *Planned calls* rings several people
 one after the other, now or at a set time. People who have not agreed yet wait on that list: *Ask on WhatsApp* opens a
 ready message, and the AI calls them only after you press *They said yes*.
 *Change time* moves a call to the time they proposed, typed in their time or yours. Claude can read every conversation and improve the scripts with you.

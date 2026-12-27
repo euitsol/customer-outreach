@@ -66,7 +66,7 @@
     const resp = await fetch(location.href, { credentials: "same-origin" });
     if (!resp.ok) return false;
     const fresh = new DOMParser().parseFromString(await resp.text(), "text/html");
-    ["planned-list", "past"].forEach(id => {
+    ["approvals", "planned-list", "past"].forEach(id => {
       const now = document.getElementById(id), then = fresh.getElementById(id);
       if (now && then) now.replaceWith(document.importNode(then, true));
     });

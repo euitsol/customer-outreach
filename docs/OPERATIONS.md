@@ -225,7 +225,8 @@ conversation says that the call was answered but its sound did not arrive, Twili
 Streams per minute, Google the conversation. `CLAUDE_CALLS_PER_DAY` counts these calls too.
 
 Planned calls are placed by a thread of the `worker` container (log: `planned call <id>: called` / `skipped - <reason>`), and
-missing website reports are made by `site_checker`: both must run. Emails after calls go out through scheduled emails.
+missing website reports are made by `site_checker`: both must run. Emails after calls are drafts until approved in the Outbox, then go
+out as scheduled emails; the `caller` log says `email written` or `standard email kept: <reason>` (text model: `GEMINI_TEXT_MODEL`).
 
 **Caller ID.** All calls use one number: `TWILIO_VOICE_FROM`, or the WhatsApp sender's number when that is empty (*Integrations*
 shows it). Calls to another country may show a different number on the phone: carriers can replace a foreign caller ID, and

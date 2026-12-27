@@ -7,7 +7,7 @@ Claude's move) or over. Twilio's webhooks change it on one side, the MCP tools o
 Who may be called is decided here, on top of the do-not-contact rules in `calls.start`: a synthetic voice may
 not cold-call everybody. Only our own phones and people who agreed to phone calls are rung.
 """
-from datetime import timedelta
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import phonenumbers
@@ -21,7 +21,7 @@ from app.crm import audit, call_agent, calls, normalize, people as people_svc
 from app.crm.calls import CallBlocked
 from app.models import AgentCall, Person
 
-HOURS = (9, 18)                          # local time where the phone is, Monday to Friday
+DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 STUCK_AFTER = timedelta(minutes=15)      # longer than any call: its last update never arrived
 MAX_SILENCES = 3
 SILENCE = "(silence)"
@@ -34,7 +34,7 @@ class NotFound(LookupError):
 
 
 class NotNow(CallBlocked):
-    """Not allowed at this moment, but later it can be: outside working hours, another call, today's limit."""
+    """Not allowed at this moment, but later it can be: outside the calling hours, another call, today's limit."""
 
 
 def _get(session, conversation_id, lock=False):
@@ -79,9 +79,48 @@ def _clock(times):
     return shown[0] if len(shown) == 1 else f"{shown[0]} to {shown[-1][4:] if shown[-1][:3] == shown[0][:3] else shown[-1]}"
 
 
-def where(person=None, company=None, at=None):
+def hours(session):
+    """When an AI may call, on the clock of the person called (set on the AI agent page): {days, start, end, text}."""
+    s = app_settings.load(session)
+    days = sorted({int(d) for d in (s["ai_call_days"] or "").split(",") if d.strip() in set("0123456")})
+    return {"days": days, "start": s["ai_call_start"], "end": s["ai_call_end"],
+            "text": f"{_days_text(days)}, {s['ai_call_start']} to {s['ai_call_end']}"}
+
+
+def _days_text(days):
+    if len(days) == 7:
+        return "every day"
+    if len(days) > 2 and days[-1] - days[0] == len(days) - 1:
+        return f"{DAYS[days[0]]} to {DAYS[days[-1]]}"
+    names = [DAYS[d] for d in days]
+    return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]])) if names else "never"
+
+
+def save_hours(session, days, start, end, actor=None):
+    """No commit."""
+    days = sorted({int(d) for d in days if str(d) in set("0123456")})
+    if not days:
+        raise ValueError("Choose at least one day.")
+    try:
+        start, end = (datetime.strptime((t or "").strip()[:5], "%H:%M").strftime("%H:%M") for t in (start, end))
+    except ValueError:
+        raise ValueError("Write the times as hours and minutes, for example 09:00.") from None
+    if start >= end:
+        raise ValueError("The end time must be later than the start time.")
+    values = {"ai_call_days": ",".join(map(str, days)), "ai_call_start": start, "ai_call_end": end}
+    app_settings.save_many(session, values)
+    audit.record(session, actor, "update", "settings", "ai_calls", values)
+
+
+def longest_break(open_hours):
+    """Most days in a row without calls."""
+    days = open_hours["days"] or [0]
+    return max((b - a - 1) for a, b in zip(days, [*days[1:], days[0] + 7]))
+
+
+def where(person=None, company=None, at=None, *, hours):
     """Where the customer is and what time it is there: {place, time, open}. The place is the one in the CRM, else what
-    the phone number tells; the time always comes from the number. `open`: an AI may ring at that time."""
+    the phone number tells; the time always comes from the number. `open`: an AI may ring at that time (`hours(session)`)."""
     company = company or (person.company if person is not None else None)
     number = normalize.phone(calls.number_for(person) if person is not None else getattr(company, "phone", None))
     place = ", ".join(v for v in (getattr(company, "city", None), getattr(company, "country", None)) if v)
@@ -93,11 +132,11 @@ def where(person=None, company=None, at=None):
         found = geocoder.description_for_number(parsed, "en") or geocoder.country_name_for_number(parsed, "en")
         place = f"{found} (by phone number)" if found else ""
     times = local_times(number, at or utcnow())
-    return {"place": place or None, "time": _clock(times) if times else None, "open": bool(times) and all(map(_office, times))}
+    return {"place": place or None, "time": _clock(times) if times else None, "open": bool(times) and all(_open(t, hours) for t in times)}
 
 
-def _office(t):
-    return t.weekday() < 5 and HOURS[0] <= t.hour < HOURS[1]
+def _open(t, hours):
+    return t.weekday() in hours["days"] and hours["start"] <= t.strftime("%H:%M") < hours["end"]
 
 
 def busy(session, now=None):
@@ -113,12 +152,12 @@ def check_agreed(session, person):
             "Phone calls > grant), or try the call on one of your own phones (Calls > When someone calls).")
 
 
-def check_hours(number, when, now=None):
-    """Working hours at the time of the call, where the phone is."""
-    times = local_times(number, when)
-    if not times or not all(map(_office, times)):
+def check_hours(session, number, when, now=None):
+    """Within our calling hours at the time of the call, where the phone is."""
+    times, allowed = local_times(number, when), hours(session)
+    if not times or not all(_open(t, allowed) for t in times):
         clock = times[0].strftime("%A %H:%M") if times else "unknown"
-        raise NotNow(f"AI calls go out Monday to Friday, {HOURS[0]}:00 to {HOURS[1]}:00 where the person is. "
+        raise NotNow(f"AI calls go out {allowed['text']} where the person is (AI agent page, Calling hours). "
                      f"It {'is' if when == now else 'would be'} {clock} there{' now' if when == now else ''}.")
 
 
@@ -127,7 +166,7 @@ def check_allowed(session, person, number, now=None):
     now = now or utcnow()
     if number not in own_phones(session):
         check_agreed(session, person)
-        check_hours(number, now, now)
+        check_hours(session, number, now, now)
     recent = session.query(AgentCall).filter(AgentCall.call_id.isnot(None))
     if busy(session, now):
         raise NotNow("Another AI call is still going on. Wait until it is over, or end it first.")

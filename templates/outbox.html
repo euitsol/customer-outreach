@@ -31,6 +31,24 @@
 <div class="banner">Failed emails retry automatically up to <b>{{ max_attempts }}</b> times with a growing pause. After that they wait here for you: retry or skip them. WhatsApp messages that Twilio could not deliver (for example a number that is not on WhatsApp) also land here, with the reason, and are never retried automatically.</div>
 {% endif %}
 
+{% if drafts %}
+<div class="card" id="approve">
+  <div class="card-head"><h2>Waiting for your approval</h2><span class="small muted">Promised by the AI agent on the phone. Nothing is sent before you approve it.</span></div>
+  {% for e in drafts %}
+  <div class="card-pad"{% if not loop.first %} style="border-top:1px solid var(--border)"{% endif %}>
+    <form method="post" action="{{ url_for('outbox.draft', sid=e.id) }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div>To <a class="primary" href="{{ url_for('people.detail', person_id=e.person_id) }}"><b>{{ e.person.display_name }}</b></a>, {{ e.person.email or 'no email address' }} <span class="small muted">written {{ e.created_at|dt }}</span></div>
+      <label class="field"><span class="lbl">Subject</span><input type="text" name="subject" value="{{ e.subject or '' }}" maxlength="500" required></label>
+      <label class="field"><span class="lbl">Email</span><textarea name="body" rows="{{ [e.body.count('\n') + 5, 12]|max }}" required>{{ e.body }}</textarea></label>
+      <div class="row"><button class="btn btn-primary" name="action" value="send" data-confirm="Send this email to {{ e.person.display_name }}?">Approve and send</button>
+        <button class="btn" name="action" value="save">Save changes</button>
+        <button class="btn btn-ghost" formaction="{{ url_for('outbox.cancel_scheduled', sid=e.id) }}" formnovalidate data-confirm="Discard this email? It will not be sent.">Discard</button></div>
+    </form>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
 {% if planned %}
 <div class="card">
   <div class="card-head"><h2>One-to-one emails with a send time</h2></div>

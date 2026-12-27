@@ -13,7 +13,7 @@ from app.crm import call_agent, people as people_svc
 from app.db import SessionLocal
 from app.models import AgentCall, AuditLog, CallScript, Company, ConversationMessage, SiteCheck, Task
 from app.services import add_suppression
-from app.voice_agent import gemini
+from app.voice_agent import conversation, gemini
 from app.voice_agent.conversation import Conversation
 from app.web import app
 
@@ -250,6 +250,26 @@ def test_conversation_until_the_agent_ends_it():
                                {"who": "agent", "text": "Bye"}]
     assert [a["name"] for a in talk.actions] == ["send_report", "end_call"] and len(model.answers) == 2
     assert line.played == [b"aa"] and line.cleared == 1 and model.sound == [b"mic1"] and talk.delays == [640]
+
+
+def test_the_goodbye_is_not_cut_off(monkeypatch):
+    monkeypatch.setattr(conversation, "GOODBYE_SECONDS", 0.5)
+    end = ("tool", "1", "end_call", {"outcome": "other", "summary": "s"})
+    # the turn ends with the tool, the goodbye follows; their "bye" in between does not silence it
+    model = FakeModel([("said", "I will send an email to"), end, 0.3, ("audio", b"a1"), 0.3, ("interrupted",), ("audio", b"a2"), 0.3,
+                       ("said", "Goodbye!"), ("audio", b"a3"), ("turn_end",)])
+    line = FakeLine()
+    talk = Conversation(line, model, 60, call_agent.rehearse_action)
+    assert asyncio.run(talk.run()) == "ended"
+    assert line.played == [b"a1", b"a2", b"a3"] and line.cleared == 0
+    monkeypatch.setattr(conversation, "GOODBYE_STARTS", 0.4)
+    line = FakeLine()
+    model = FakeModel([end, ("turn_end",), 0.2, ("audio", b"bye"), ("turn_end",)])
+    assert asyncio.run(Conversation(line, model, 60, call_agent.rehearse_action).run()) == "ended" and line.played == [b"bye"]
+    monkeypatch.setattr(conversation, "GOODBYE_LIMIT", 0.6)                                 # but it can't go on for ever
+    model = FakeModel([end, *[x for _ in range(40) for x in (("audio", b"x"), 0.1)]])
+    line = FakeLine()
+    assert asyncio.run(Conversation(line, model, 60, call_agent.rehearse_action).run()) == "ended" and len(line.played) < 12
 
 
 def test_conversation_ends_when_they_hang_up():

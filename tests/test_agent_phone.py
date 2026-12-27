@@ -123,6 +123,15 @@ PROMISES = [("said", "Hello"), ("audio", bytes(4800)), ("turn_end",), ("interrup
             ("tool", "3", "end_call", {"outcome": "interested", "summary": "Wants it."}), ("turn_end",)]
 
 
+def test_nothing_waits_for_the_email_text(db, script, twilio, monkeypatch):  # noqa: F811
+    done = []
+    monkeypatch.setattr(caller.call_email, "improve", lambda in_session, call_id: done.append(call_id))
+    row = agent_phone.start(db, script, own_phone=OWN)
+    db.commit()
+    call_through(row, PROMISES, monkeypatch)
+    assert done == [row.id]
+
+
 def test_call_to_a_person_leaves_tasks(db, script, twilio, monkeypatch):  # noqa: F811
     p = person(db, "owner@agent.example", "+35312345702", "granted")
     row = agent_phone.start(db, script, person=p, now=MONDAY_NOON)

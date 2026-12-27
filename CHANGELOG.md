@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **You approve every email after an AI call.** The email is now written after the call, from the whole conversation, and waits
+  at the top of the *Outbox* until you press *Approve and send*. No email for people who said no to everything. In a test or
+  rehearsal it is shown with the conversation. New optional setting `GEMINI_TEXT_MODEL`.
+- **The AI agent finishes its goodbye** before the line closes, and asks plainly whether to email the report.
+- **Calling hours** are a setting on the AI agent page: which days and times the AI may call, on the clock of the person called.
 - **Planned AI calls: ask people first.** People who have not agreed to an AI call can go on the list as *Waiting for their
   yes*. *Ask on WhatsApp* opens a ready message; *They said yes* records the permission and lets the call go ahead; *Remove*
   takes them off. *Change time* moves a call to the time they proposed, in their time or yours (`reschedule_planned_call` for

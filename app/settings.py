@@ -37,6 +37,10 @@ DEFAULTS = {
     "voice_ring_browser": True,       # ring every open panel tab
     "voice_forward_numbers": "",      # also ring these phones (E.164, comma separated)
     "voice_ring_seconds": 25,         # how long everything rings before the caller is told nobody is free
+    # ---- phone calls on which an AI talks (AI agent page), on the clock of the person called
+    "ai_call_days": "0,1,2,3,4",      # weekdays, Monday = 0
+    "ai_call_start": "09:00",
+    "ai_call_end": "18:00",
     # ---- website checks (Websites page)
     "site_auto_enabled": True,        # check websites that have not been checked yet
     "site_daily_limit": 30,           # websites checked automatically per day

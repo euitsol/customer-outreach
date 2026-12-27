@@ -26,7 +26,7 @@
       <label class="field"><span class="lbl">Language</span><select name="language">{% for code, label in languages %}<option value="{{ code }}" {{ 'selected' if v.language == code }}>{{ label }}</option>{% endfor %}</select></label>
     </div>
     <label class="field" style="max-width:220px"><span class="lbl">Longest call (minutes)</span><input type="number" name="max_minutes" min="1" max="{{ max_minutes }}" value="{{ v.max_minutes }}"></label>
-    <label class="check"><input type="checkbox" name="email_after" value="1" {{ 'checked' if v.email_after }}><span>After a phone call, send them an email about the conversation. The agent tells them so. It waits 10 minutes in the <a href="{{ url_for('outbox.index') }}">Outbox</a>, where you can stop it.</span></label>
+    <label class="check"><input type="checkbox" name="email_after" value="1" {{ 'checked' if v.email_after }}><span>After a phone call, write them an email about the conversation, unless they said no to everything. The agent tells them so. It waits in the <a href="{{ url_for('outbox.index') }}">Outbox</a> until you approve it.</span></label>
     <div class="row"><button class="btn btn-primary">Save script</button></div>
   </form>
   <div class="stack">

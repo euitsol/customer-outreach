@@ -6,10 +6,12 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from app import settings as app_settings
 from app.clock import utcnow
-from app.crm import agent_phone, call_agent, claude_calls, planned_calls
+from app.crm import agent_phone, call_agent, call_email, claude_calls, planned_calls, scheduled
 from app.crm import people as people_svc
 from app.crm.sitechecks import KIND_KEYS
-from app.models import AgentCall, Company, PlannedCall, ScheduledEmail, SiteCheck, Task
+from app.db import SessionLocal
+from app.models import AgentCall, Company, PlannedCall, ScheduledEmail, Setting, SiteCheck, Task
+from app.voice_agent import gemini
 from app.web import app
 from tests.test_agent_phone import key  # noqa: F401
 from tests.test_claude_calls import MONDAY_NOON, OWN, db, mcp, person, script, twilio  # noqa: F401
@@ -64,9 +66,9 @@ def test_brief_names_the_person_their_business_and_the_last_call(db, script, twi
 
 def test_email_is_only_promised_when_the_script_says_so(db, script):  # noqa: F811
     script.email_after = False
-    assert "email about this conversation" not in call_agent.build_brief(db, script)
+    assert "send_email" not in call_agent.build_brief(db, script)
     script.email_after = True
-    assert "in end_call, as `email`" in call_agent.build_brief(db, script)
+    assert "send_email to yes in end_call" in call_agent.build_brief(db, script)
     assert "send_message" in call_agent.build_brief(db, script, claude=True)
 
 
@@ -75,15 +77,15 @@ def test_where_the_customer_is_and_what_time(db, monkeypatch):  # noqa: F811
     p = customer(db, "Where", "+35312345861")
     p.company.country = "Ireland"
     winter = datetime(2026, 11, 2, 15, 30)
-    assert claude_calls.where(p, at=winter) == {"place": "Cork, Ireland", "time": "Mon 15:30", "open": True}
+    assert claude_calls.where(p, at=winter, hours=claude_calls.hours(db)) == {"place": "Cork, Ireland", "time": "Mon 15:30", "open": True}
     p.company.city = p.company.country = None
     texas = customer(db, "Texas", "+18175550199")
     texas.company.city = None
-    got = claude_calls.where(texas, at=winter)
+    got = claude_calls.where(texas, at=winter, hours=claude_calls.hours(db))
     assert got["time"] == "Mon 09:30" and got["open"] and "Texas" in got["place"] and "by phone number" in got["place"]
-    assert claude_calls.where(texas, at=datetime(2026, 11, 2, 13))["open"] is False                 # 7:00 there
+    assert claude_calls.where(texas, at=datetime(2026, 11, 2, 13), hours=claude_calls.hours(db))["open"] is False                 # 7:00 there
     texas.phone, texas.contact_points = None, []
-    assert claude_calls.where(texas)["time"] is None
+    assert claude_calls.where(texas, hours=claude_calls.hours(db))["time"] is None
 
 
 # ---------------------------------------------------------------------- planning
@@ -267,42 +269,177 @@ def test_pause_cancel_and_interrupted(db, script, twilio):  # noqa: F811
 
 # ---------------------------------------------------------------------- the email afterwards
 
-def after_call(s, script, p, *actions):  # noqa: F811
+def after_call(s, script, p, *actions, said=()):  # noqa: F811
     row = agent_phone.start(s, script, person=p)
     s.commit()
-    agent_phone.finish(s, row.id, actions=[{"name": n, "args": a, "text": "Would"} for n, a in actions], outcome="ended")
+    agent_phone.finish(s, row.id, transcript=said, actions=[{"name": n, "args": a, "text": "Would"} for n, a in actions], outcome="ended")
     s.commit()
     return row
 
 
-END = ("end_call", {"outcome": "interested", "summary": "Wants it.", "email": "It was nice talking to you.\nWe will be in touch."})
+END = ("end_call", {"outcome": "interested", "summary": "Wants it.", "send_email": "yes"})
+NICE = "Thank you for talking to our assistant today. We spoke about your home page, which has no title.\n\nYour report is below."
 
 
-def test_email_with_the_report_waits_in_the_outbox(db, script, twilio):  # noqa: F811
+def in_session(work):
+    """Like the caller process: its own session and commit."""
+    s = SessionLocal()
+    try:
+        result = work(s)
+        s.commit()
+        return result
+    finally:
+        s.close()
+
+
+def test_the_email_waits_for_approval(db, script, twilio, monkeypatch):  # noqa: F811
     p = customer(db, "Mail", "+35312345810")
     row = after_call(db, script, p, ("send_report", {"email": p.email.upper()}), END)
     mail = db.query(ScheduledEmail).one()
-    assert mail.person_id == p.id and mail.status == "scheduled" and mail.send_at > utcnow() + timedelta(minutes=8)
-    assert mail.body.startswith("Hi Mail,\n\nIt was nice talking to you.") and "/t/r/" in mail.body and "EUITSols" in mail.body
-    assert "planned (Outbox" in row.actions[-1]["text"] and db.query(Task).filter_by(person_id=p.id).count() == 0
+    assert (mail.person_id, mail.status) == (p.id, "draft") and row.actions[-1]["email_id"] == mail.id
+    assert mail.body.startswith("Hi Mail,\n\nThank you for taking the time") and "/t/r/" in mail.body and "EUITSols" in mail.body
+    assert "waits for your approval" in row.actions[-1]["text"] and db.query(Task).filter_by(person_id=p.id).count() == 0
+    sent = []
+    monkeypatch.setattr(scheduled.conv_svc, "send", lambda *a, **k: sent.append(a))
+    assert scheduled.run_due(db, now=utcnow() + timedelta(days=30)) == 0 and sent == []      # however long it takes
+    scheduled.approve(db, mail, subject=mail.subject, body=mail.body)
+    db.commit()
+    assert mail.status == "scheduled" and mail.send_at <= utcnow()
+    with pytest.raises(ValueError, match="can't be changed"):
+        scheduled.approve(db, mail, subject="x", body="Too late")
 
 
-@pytest.mark.parametrize("why, actions", [
-    ("new address", [("send_report", {"email": "else@where.example"}), END]),
-    ("{{", [("end_call", {**END[1], "email": "Hello {{first_name}}"})]),
-])
-def test_what_cannot_be_sent_safely_becomes_a_task(db, script, twilio, why, actions):  # noqa: F811
-    p = customer(db, "Task" + str(len(why)), f"+3531234582{len(why) % 10}")
-    after_call(db, script, p, *actions)
+def test_the_email_is_written_from_the_conversation(db, script, twilio, monkeypatch):  # noqa: F811
+    p, asked, answers = customer(db, "Words", "+35312345811"), [], ["Hi Words,\n\n" + NICE]
+
+    def write(*prompt):
+        asked.append(prompt)
+        if len(asked) == 1:
+            raise gemini.ModelError("overloaded")                                            # tried again
+        return answers[-1]
+    monkeypatch.setattr(gemini, "write", write)
+    row = after_call(db, script, p, ("send_report", {"email": p.email}), END, said=[{"who": "person", "text": "Send me the report"}])
+    assert call_email.improve(in_session, row.id) == "email written"
+    db.expire_all()
+    mail = db.query(ScheduledEmail).one()
+    assert mail.body.startswith(f"Hi Words,\n\n{NICE}\n\nHere is your free website report:") and "taking the time" not in mail.body
+    assert "Customer: Send me the report" in asked[0][1] and "Words Bakery" in asked[0][1]
+    mail.body = "Mine"
+    db.commit()
+    assert "left alone" in call_email.improve(in_session, row.id)                            # the user's words win
+
+
+@pytest.mark.parametrize("bad", ["We will send you an email soon about everything we discussed on the phone today.",
+                                 "It is only €99 for the whole website, thank you for talking to us today.",
+                                 "Thank you! See https://else.example for more about what we talked about.",
+                                 "Thank you for the talk today, [Name], it was good to hear about your bakery.", "Thanks."])
+def test_a_bad_text_is_never_used(db, script, twilio, monkeypatch, bad):  # noqa: F811
+    p = customer(db, "Bad", "+35312345812")
+    monkeypatch.setattr(gemini, "write", lambda *prompt: bad)
+    row = after_call(db, script, p, END, said=[{"who": "person", "text": "Yes"}])
+    assert "standard email kept" in call_email.improve(in_session, row.id)
+    db.expire_all()
+    assert "Thank you for taking the time" in db.query(ScheduledEmail).one().body
+
+
+def test_a_rehearsal_shows_the_email(db, script, twilio, monkeypatch):  # noqa: F811
+    p = customer(db, "Played", "+35312345813")
+    monkeypatch.setattr(gemini, "write", lambda *prompt: NICE)
+    row = agent_phone.start(db, script, own_phone=OWN, company=p.company)
+    db.commit()
+    agent_phone.finish(db, row.id, transcript=[{"who": "person", "text": "Yes"}], outcome="ended",
+                       actions=[{"name": n, "args": a, "text": "Would"} for n, a in (("send_report", {"email": p.email}), END)])
+    db.commit()
+    assert call_email.improve(in_session, row.id) == "email written"
+    db.expire_all()
+    assert "Hi Played," in row.actions[-1]["text"] and NICE in row.actions[-1]["text"] and db.query(ScheduledEmail).count() == 0
+
+
+def test_a_new_address_becomes_a_task(db, script, twilio):  # noqa: F811
+    p = customer(db, "Task", "+35312345820")
+    row = after_call(db, script, p, ("send_report", {"email": "else@where.example"}), END, said=[{"who": "person", "text": "Yes"}])
     task = db.query(Task).filter_by(person_id=p.id).one()
-    assert db.query(ScheduledEmail).count() == 0 and "Email" in task.title and "Address:" in task.notes
+    assert db.query(ScheduledEmail).count() == 0 and "Email" in task.title and "Address: else@where.example" in task.notes
+    assert call_email.improve(in_session, row.id) is None
 
 
-@pytest.mark.parametrize("outcome", ["do_not_call", "voicemail", "wrong_person"])
-def test_no_email_when_it_would_be_wrong(db, script, twilio, outcome):  # noqa: F811
-    p = customer(db, outcome.replace("_", ""), f"+3531234583{len(outcome) % 10}")
-    after_call(db, script, p, ("end_call", {**END[1], "outcome": outcome}))
+@pytest.mark.parametrize("change", [{"outcome": "do_not_call"}, {"outcome": "voicemail"}, {"outcome": "wrong_person"},
+                                    {"outcome": "not_interested", "send_email": "no"}])
+def test_no_email_when_it_would_be_wrong(db, script, twilio, change):  # noqa: F811
+    name = change["outcome"].replace("_", "")
+    p = customer(db, name, f"+3531234583{len(name) % 10}")
+    after_call(db, script, p, ("end_call", {**END[1], **change}))
     assert db.query(ScheduledEmail).count() == 0 and db.query(Task).filter_by(person_id=p.id).count() == 0
+
+
+def test_approving_on_the_page(db, script, twilio):  # noqa: F811
+    p = customer(db, "Reader", "+35312345814")
+    after_call(db, script, p, END)
+    mail = db.query(ScheduledEmail).one()
+    app.config["TESTING"] = True
+    c = app.test_client()
+    c.post("/login", data={"username": "admin", "password": "secret"})
+    html = c.get("/outbox").get_data(as_text=True)
+    assert "Waiting for your approval" in html and "Hi Reader," in html
+    assert "1 email</b> written after a call" in c.get("/calls/agent").get_data(as_text=True)
+    head = {"X-CSRF-Token": html.split('name="csrf" content="')[1].split('"')[0]}
+    def send(**data):
+        page = c.post(f"/outbox/drafts/{mail.id}", data=data, headers=head, follow_redirects=True).get_data(as_text=True)
+        db.expire_all()
+        return page
+    assert "still waits" in send(action="save", subject="Hello", body="Mine\r\nhere") and (mail.status, mail.body) == ("draft", "Mine\nhere")
+    assert "Write a message first" in send(action="send", subject="Hello", body=" ") and mail.status == "draft"
+    assert "Approved" in send(action="send", subject="Hello", body="Mine") and (mail.status, mail.body) == ("scheduled", "Mine")
+    after_call(db, script, customer(db, "Other", "+35312345815"), END)
+    other = db.query(ScheduledEmail).filter_by(status="draft").one()
+    c.post(f"/outbox/scheduled/{other.id}/cancel", headers=head)
+    db.expire_all()
+    assert other.status == "cancelled"
+
+
+# ---------------------------------------------------------------------- calling hours
+
+def test_calling_hours_are_a_setting(db, script, twilio, monkeypatch):  # noqa: F811
+    assert claude_calls.hours(db)["text"] == "Monday to Friday, 09:00 to 18:00"
+    p = customer(db, "Hours", "+35312345816")
+    clock = [datetime(2026, 11, 7, 20, 15)]                                                  # a Saturday evening
+    monkeypatch.setattr(claude_calls, "local_times", lambda number, when: clock)
+    with pytest.raises(ValueError, match="Monday to Friday"):
+        planned_calls.create(db, script, [p], call_at=utcnow() + timedelta(hours=1))
+    claude_calls.save_hours(db, ["5", "0", "2"], "10:30", "20:30")
+    db.commit()
+    try:
+        assert claude_calls.hours(db)["text"] == "Monday, Wednesday and Saturday, 10:30 to 20:30"
+        planned_calls.create(db, script, [p], call_at=utcnow() + timedelta(hours=1))
+        for closed in (datetime(2026, 11, 7, 10, 29), datetime(2026, 11, 7, 20, 30), datetime(2026, 11, 3, 12)):
+            clock[0] = closed
+            with pytest.raises(claude_calls.NotNow, match="Monday, Wednesday and Saturday"):
+                claude_calls.check_hours(db, p.phone, utcnow())
+        for days, start, end, why in (([], "09:00", "18:00", "one day"), (["1"], "18:00", "09:00", "later than"), (["1"], "x", "18:00", "hours and minutes")):
+            with pytest.raises(ValueError, match=why):
+                claude_calls.save_hours(db, days, start, end)
+        assert claude_calls.longest_break({"days": [0, 1, 2, 3, 4]}) == 2 and claude_calls.longest_break({"days": [0]}) == 6
+        assert claude_calls.longest_break({"days": list(range(7))}) == 0
+    finally:
+        db.query(Setting).filter(Setting.key.like("ai_call_%")).delete()
+        db.commit()
+
+
+def test_calling_hours_on_the_page(db, script, twilio):  # noqa: F811
+    app.config["TESTING"] = True
+    c = app.test_client()
+    c.post("/login", data={"username": "admin", "password": "secret"})
+    html = c.get("/calls/agent").get_data(as_text=True)
+    head = {"X-CSRF-Token": html.split('name="csrf" content="')[1].split('"')[0]}
+    try:
+        page = c.post("/calls/agent/hours", data={"days": ["0", "1", "2", "3", "4", "5", "6"], "start": "08:00", "end": "21:00"},
+                      headers=head, follow_redirects=True).get_data(as_text=True)
+        assert "every day, 08:00 to 21:00" in page
+        assert "Choose at least one day" in c.post("/calls/agent/hours", data={"start": "08:00", "end": "21:00"}, headers=head,
+                                                   follow_redirects=True).get_data(as_text=True)
+    finally:
+        db.query(Setting).filter(Setting.key.like("ai_call_%")).delete()
+        db.commit()
 
 
 # ---------------------------------------------------------------------- Claude and the page

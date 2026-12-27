@@ -153,8 +153,8 @@ def _website_section(session, company):
 
 # how the two kinds of agent stop a call: the browser agent has its own tools, Claude uses the MCP ones
 _BROWSER = {"stop": "apologise, call mark_do_not_call, say goodbye and call end_call",
-            "end": "sum up in one sentence what happens next, say goodbye, and then call end_call. Always finish with "
-                   "end_call."}
+            "end": "sum up in one sentence what happens next and say goodbye. Only when you have said your whole goodbye, call "
+                   "end_call. Always finish with end_call."}
 _CLAUDE = {"stop": "apologise and call end_ai_call with a goodbye and the outcome do_not_call",
            "end": "call end_ai_call with a short goodbye that says what happens next, the outcome and a summary. Always "
                   "finish with end_ai_call, also when they hang up first."}
@@ -218,14 +218,14 @@ def _known_section(session, person, company):
 
 
 _EMAIL = {
-    False: "Before you say goodbye, tell them that you will send them an email about this conversation, and to which address. If "
-           "they do not want it, do not insist. Then write that email in end_call, as `email`: what you talked about, what was "
-           "agreed and what happens next, in two to five friendly sentences addressed to them. No greeting or signature, no "
-           "internal remarks, nothing you did not say. Leave `email` out when they do not want one, asked not to be called, "
-           "were the wrong person, or an answering machine picked up.",
+    False: "If they want the report, are interested in something or agreed to a callback: before you say goodbye, tell them that "
+           "they will get an email from us about this conversation, and at which address. Do not say when. If they do not want it, "
+           "do not insist. Then set send_email to yes in end_call. If they said no to everything, asked not to be called, were the "
+           "wrong person or an answering machine picked up: do not mention an email, and set send_email to no. The email is "
+           "written after the call: do not write or read it out yourself.",
     True: "Before you say goodbye, tell them that you will send them an email about this conversation, and to which address. If "
           "they do not want it, do not insist. After end_ai_call, write that email (what was said, agreed and happens next) and "
-          "send it with send_message; show it to the user first unless they said not to. It was promised: do not forget it.",
+          "show it to the user; send it with send_message once they approve it. It was promised: do not forget it.",
 }
 
 
@@ -257,6 +257,12 @@ def build_brief(session, script, company=None, claude=False, person=None, phone=
             sections.append(f"# {title}\n{text}")
     sections.append(f"# What we already know about them\n{_known_section(session, person, company)}")
     sections.append(f"# Their website\n{_website_section(session, company)}")
+    if not claude and company is not None and website_facts(session, company):
+        sections.append(
+            "# The website report\n"
+            "- After you have explained a problem, ask plainly: \"Shall I email you the free report?\" Wait for the answer.\n"
+            "- Every yes counts, also \"okay\" or \"sure\": check the email address with them and use send_report. Without "
+            "send_report they get no report.")
     if phone:
         sections.append(
             "# On the phone\n"
@@ -300,8 +306,12 @@ TOOLS = [
     _tool("end_call", "Hang up. Call this once, after you have said goodbye.", ["outcome", "summary"],
           outcome={"type": "STRING", "enum": AGENT_OUTCOMES, "description": "How the call went"},
           summary=_text("Two or three sentences for the team: what was said and what happens next"),
-          email=_text("The email to them about this conversation, if you promised one: two to five sentences")),
+          send_email={"type": "STRING", "enum": ["yes", "no"], "description": "Did you tell them they get an email from us?"}),
 ]
+
+
+_LAST_WORDS = ("The line closes as soon as you stop talking. If you have not said goodbye yet, say it now in one short sentence. "
+               "Otherwise say nothing more.")
 
 
 def rehearse_action(name, args):
@@ -317,9 +327,9 @@ def rehearse_action(name, args):
                          + (f" ({args['about']})" if args.get("about") else ""),
         "mark_do_not_call": "Would mark them as not to be called again"
                             + (f" ({args['reason']})" if args.get("reason") else ""),
-        "end_call": "Ended the call" + (f". Would email them: {args['email']}" if args.get("email") else ""),
+        "end_call": "Ended the call",
     }[name]
-    return {"name": name, "args": args, "text": text}, {"result": "done"}
+    return {"name": name, "args": args, "text": text}, {"result": _LAST_WORDS if name == "end_call" else "done"}
 
 
 # ---------------------------------------------------------------------- test conversations

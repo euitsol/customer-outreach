@@ -8,11 +8,14 @@ import base64
 import json
 from urllib.parse import quote
 
+import httpx
 import websockets
 
 from app import config
 
 URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+TEXT_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+TEXT_SECONDS = 30
 MIC_RATE = 16000
 SPEECH_RATE = 24000
 CONNECT_SECONDS = 10
@@ -73,6 +76,25 @@ def explain(error):
     if "quota" in low or "exhausted" in low or "http 429" in low:
         return f"The Gemini limit is used up for now (the free tier allows few conversations a day): {reason[:200]}"
     return f"Google's AI service ended the conversation: {reason[:200]}"
+
+
+def write(instructions, material):
+    """A written text, not live: for what has to be worded with care after the call. Raises ModelError."""
+    try:
+        got = httpx.post(TEXT_URL.format(model=quote(config.GEMINI_TEXT_MODEL)), timeout=TEXT_SECONDS,
+                         headers={"x-goog-api-key": config.GEMINI_API_KEY},
+                         json={"systemInstruction": {"parts": [{"text": instructions}]},
+                               "contents": [{"role": "user", "parts": [{"text": material}]}],
+                               "generationConfig": {"responseMimeType": "application/json", "responseSchema": {
+                                   "type": "OBJECT", "properties": {"text": {"type": "STRING"}}, "required": ["text"]}}})
+        if got.status_code != 200:
+            raise ModelError(f"Google's text model {config.GEMINI_TEXT_MODEL} answered HTTP {got.status_code}.")
+        parts = got.json()["candidates"][0]["content"]["parts"]
+        return str(json.loads("".join(p.get("text", "") for p in parts if not p.get("thought")))["text"])
+    except httpx.HTTPError as e:
+        raise ModelError(f"Google's text model could not be reached ({e.__class__.__name__}).") from None
+    except (ValueError, LookupError, TypeError, AttributeError):
+        raise ModelError("Google's text model gave an unexpected answer.") from None
 
 
 class GeminiSession:
