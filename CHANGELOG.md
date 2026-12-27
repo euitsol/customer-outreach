@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Listen to AI calls live**: *Calls > AI agent > Live > Listen* plays both sides while they talk. Nothing is recorded; who
+  listened is in the audit log.
 - **You approve every email after an AI call.** The email is now written after the call, from the whole conversation, and waits
   at the top of the *Outbox* until you press *Approve and send*. No email for people who said no to everything. In a test or
   rehearsal it is shown with the conversation. New optional setting `GEMINI_TEXT_MODEL`.

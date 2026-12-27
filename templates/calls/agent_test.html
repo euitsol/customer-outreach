@@ -30,4 +30,5 @@
   </div>
 </div>
 {% endblock %}
-{% block scripts %}{% if call.status in ('waiting', 'live') %}<script src="{{ url_for('static', filename='agent-live.js') }}?v=3"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if call.status in ('waiting', 'live') %}<script src="{{ url_for('static', filename='agent-listen.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='agent-live.js') }}?v=4"></script>{% endif %}{% endblock %}

@@ -76,6 +76,7 @@ class PhoneLine:
         self._opened, self.first_word = time.monotonic(), None        # seconds until the agent was heard
         self._heard_until = 0           # when the speech sent so far has been played
         self._last_loud, self._waiting, self._delays = 0, False, []
+        self.overheard = lambda who, sound: None      # who: person (8 kHz) | agent (24 kHz) | clear
 
     async def _next(self):
         """Twilio's next message, or None when the connection is gone."""
@@ -109,6 +110,7 @@ class PhoneLine:
                 samples = from_ulaw(base64.b64decode((message.get("media") or {}).get("payload") or ""))
                 if samples:
                     self._listen_for_voice(samples)
+                    self.overheard("person", samples.tobytes())
                     return samples.tobytes()
         return None
 
@@ -134,10 +136,12 @@ class PhoneLine:
             self._delays.append(int((now - self._last_loud) * 1000))
         self._waiting = False
         self._heard_until = max(self._heard_until, now) + len(sound) / RATE
+        self.overheard("agent", pcm)
         await self._send(event="media", media={"payload": base64.b64encode(sound).decode()})
 
     async def clear(self):
         self._heard_until = 0
+        self.overheard("clear", b"")
         await self._send(event="clear")
 
     async def show(self, **event):

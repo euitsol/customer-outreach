@@ -3,6 +3,7 @@ import asyncio
 import base64
 import json
 import math
+import time
 from array import array
 
 import pytest
@@ -12,7 +13,7 @@ from app import caller, config
 from app.channels import voice
 from app.crm import agent_phone, call_agent, people as people_svc
 from app.crm.calls import CallBlocked
-from app.models import AgentCall, Company, Task
+from app.models import AgentCall, AuditLog, Company, Task
 from app.voice_agent import phone
 from app.web import app
 from tests.test_call_agent import FakeModel
@@ -118,6 +119,7 @@ def call_through(row, events, monkeypatch):
     return model, got
 
 
+END = [("tool", "1", "end_call", {"outcome": "other", "summary": "s"}), ("turn_end",)]
 PROMISES = [("said", "Hello"), ("audio", bytes(4800)), ("turn_end",), ("interrupted",), ("heard", "Yes"), 0.1,
             ("tool", "1", "send_report", {"email": "owner@agent.example"}), ("tool", "2", "book_callback", {"when": "Tuesday"}),
             ("tool", "3", "end_call", {"outcome": "interested", "summary": "Wants it."}), ("turn_end",)]
@@ -202,6 +204,67 @@ def test_phoning_from_the_page(db, script, twilio):  # noqa: F811
     assert c.post(started["hangup_url"], headers=head).get_json() == {"ok": True}
     assert "Phone call by the agent" in c.get(started["url"]).get_data(as_text=True)
     assert db.query(AgentCall).count() == 1
+
+
+def test_listening_to_a_call(db, script, twilio, monkeypatch):  # noqa: F811
+    app.config["TESTING"] = True
+    c = app.test_client()
+    row = agent_phone.start(db, script, own_phone=OWN)
+    db.commit()
+    url = f"/calls/agent/phone/{row.id}/listen"
+    assert c.post(url).status_code in (302, 400, 401)                                 # signed out
+    c.post("/login", data={"username": "admin", "password": "secret"})
+    head = {"X-CSRF-Token": c.get("/calls/agent").get_data(as_text=True).split('name="csrf" content="')[1].split('"')[0]}
+    live = c.get("/calls/agent/live.json").get_json()["calls"][0]
+    assert live["listen_url"] == url
+    seat = c.post(url, headers=head).get_json()
+    assert db.query(AuditLog).filter_by(action="listen", entity_id=str(row.id)).count() == 1
+
+    monkeypatch.setattr(caller, "GeminiSession", lambda *a: FakeModel([0.3, ("audio", bytes(480)), ("interrupted",), 0.3, *END]))
+    ticket, silence = ticket_of(answer(row)), base64.b64encode(b"\xff" * 800).decode()
+    with TestClient(caller.app) as http, http.websocket_connect(caller.PATH) as phone_line:
+        phone_line.send_json({"event": "connected", "protocol": "Call"})
+        phone_line.send_json({"event": "start", "streamSid": "MZ1", "start": {
+            "streamSid": "MZ1", "customParameters": {"id": str(row.id), "ticket": ticket}}})
+        while row.id not in caller._listeners:
+            time.sleep(0.01)
+        for bad in ({"listen": row.id, "ticket": "9999999999.x"}, {"listen": row.id + 1, "ticket": seat["ticket"]}, {"listen": str(row.id)}):
+            with http.websocket_connect(caller.PATH) as nosy:
+                nosy.send_json(bad)
+                assert nosy.receive_json()["type"] == "error"
+        with http.websocket_connect(caller.PATH) as listener:
+            listener.send_json({"listen": seat["id"], "ticket": seat["ticket"]})
+            assert listener.receive_json() == {"type": "listening"}
+            phone_line.send_json({"event": "media", "streamSid": "MZ1", "media": {"payload": silence}})
+            got = [listener.receive() for _ in range(3)]
+            assert {m["bytes"][:2]: len(m["bytes"]) for m in got if m.get("bytes")} == {b"\x00\x00": 1602, b"\x01\x00": 482}
+            assert [json.loads(m["text"]) for m in got if m.get("text")] == [{"type": "clear"}]
+            while (message := json.loads(phone_line.receive()["text"]))["event"] != "mark":
+                pass
+            phone_line.send_json({"event": "mark", "streamSid": "MZ1", "mark": message["mark"]})
+            assert listener.receive_json() == {"type": "over"}
+    assert caller._listeners == {}
+    db.expire_all()
+    assert c.post(url, headers=head).status_code == 409                               # over
+
+
+def test_a_listening_ticket_expires(monkeypatch):
+    until = int(time.time()) + 30
+    ticket = f"{until}.{agent_phone._seal(7, until)}"
+    assert agent_phone.may_listen(7, ticket) and not agent_phone.may_listen(8, ticket) and not agent_phone.may_listen(7, None)
+    assert not agent_phone.may_listen(7, f"{until + 60}.{ticket.split('.')[1]}")      # a longer life is not signed
+    monkeypatch.setattr(agent_phone.time, "time", lambda: until + 1)
+    assert not agent_phone.may_listen(7, ticket)
+
+
+def test_a_slow_listener_is_dropped_and_never_waited_for(monkeypatch):
+    monkeypatch.setattr(caller, "LISTEN_BEHIND", 2)
+    queue = asyncio.Queue()
+    monkeypatch.setitem(caller._listeners, 1, {queue})
+    share = caller._share(1)
+    for _ in range(9):
+        share("agent", b"xx")
+    assert queue.qsize() == 3 and caller._listeners[1] == set()
 
 
 def test_twilio_balance(db, twilio, monkeypatch):  # noqa: F811

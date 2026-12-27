@@ -146,6 +146,11 @@ which was polling the row, returns them to Claude; Claude's next words replace t
 The two processes only share the database row. No answer in 27 seconds: Twilio apologises and hangs up by itself.
 `.../machine` ends a call answered by a machine; `/voice/status` closes the row.
 
+**Listening in** (`static/agent-listen.js`): the panel signs a one-minute ticket (`agent_phone.listen`, audited), the browser
+takes it to the same `/agent-audio` WebSocket, and `caller._share` puts a copy of both sides' sound in a queue per listener
+(first byte 0 = person at 8 kHz, 1 = agent at 24 kHz; `clear` when the agent is interrupted). A slow listener is dropped, the
+call never waits, nothing is stored. The keys of web and caller must match (`SECRET_KEY`).
+
 **Live view** (`static/agent-live.js`): the caller process saves the transcript every second while a call runs
 (`call_agent.progress`, only while the row is `live`); the page asks `/calls/agent/live.json` every 1.5 seconds during a call,
 every 3 otherwise, and re-reads its lists when `stamp` changes. Polling, because the panel's gunicorn workers are few and

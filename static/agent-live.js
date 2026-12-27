@@ -24,6 +24,13 @@
     head.append(k.dot, make("b", "", c.who), k.state);
     el.append(head, make("div", "small muted", [c.phone !== c.who ? c.phone : "", c.company && (c.own_phone || !c.phone ? "playing " + c.company : c.company),
       c.script, c.talker + " talks", c.started_by && "started by " + c.started_by, c.own_phone ? "rehearsal" : ""].filter(Boolean).join(" · ")), talk, k.foot);
+    if (c.listen_url && window.AgentListen) {
+      k.listen = make("button", "btn btn-sm", "Listen");
+      k.listen.type = "button";
+      k.listen.addEventListener("click", () => AgentListen.toggle(k.call));
+      k.heard = make("span", "small muted");
+      k.foot.append(k.listen, k.heard);
+    }
     if (c.hangup_url && !only) {
       k.stop = make("button", "btn btn-sm btn-solid-danger", "Hang up");
       k.stop.type = "button";
@@ -45,6 +52,12 @@
     k.state.textContent = c.phone || c.state !== "talking" ? names[c.state] : "Talking " + clock(c.seconds);
     k.dot.classList.toggle("on", c.state !== "over");
     if (k.stop) k.stop.hidden = c.state === "over";
+    k.call = c;
+    if (k.listen) {
+      k.listen.hidden = k.heard.hidden = c.state === "over";
+      AgentListen.follow(c);
+      sound(c.id);
+    }
     const words = c.transcript.map(t => [t.who === "agent" ? "agent" : "person", t.who === "agent" ? (c.talker === "Claude" ? "Claude" : "Agent") : "Them", t.text]);
     if (c.state === "over") c.did.forEach(d => words.push(["action", "", d]));
     const atEnd = k.talk.scrollHeight - k.talk.scrollTop - k.talk.clientHeight < 40;      // don't pull someone who is reading back
@@ -58,6 +71,18 @@
     });
     if (atEnd) k.talk.scrollTop = k.talk.scrollHeight;
   }
+
+  /* The Listen button of one call; `problem` says why there is no sound. */
+  function sound(id, problem) {
+    const k = cards[id];
+    if (!k || !k.listen) return;
+    const state = AgentListen.state(id);
+    k.listen.textContent = state === "off" ? "Listen" : "Stop listening";
+    if (problem) k.heard.textContent = problem;
+    else if (state !== "off") k.heard.textContent = state === "on" ? "You hear both sides. They can't hear you." : k.call.state === "ringing" ? "The sound starts when they pick up." : "Connecting the sound…";
+    else if (problem === "") k.heard.textContent = "";
+  }
+  if (window.AgentListen) AgentListen.onchange(sound);
 
   /* Planned calls and past conversations: take the fresh lists out of the same page; what is typed in forms stays. */
   async function renew() {

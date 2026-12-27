@@ -236,7 +236,8 @@ interested it tells them they will get an email; it is written after the call an
 *Approve and send*; a promised callback becomes a task. *Planned calls* rings several people
 one after the other, now or at a set time. People who have not agreed yet wait on that list: *Ask on WhatsApp* opens a
 ready message, and the AI calls them only after you press *They said yes*.
-*Change time* moves a call to the time they proposed, typed in their time or yours. Claude can read every conversation and improve the scripts with you.
+*Live > Listen* lets you hear a call while it
+happens; nothing is recorded. *Change time* moves a call to the time they proposed, typed in their time or yours. Claude can read every conversation and improve the scripts with you.
 
 **Calls by Claude.** Connected to the CRM, Claude can phone somebody and talk with them using one of your scripts: your
 own phones at any time, or people who agreed to calls (person page > *Consent* > *Phone calls* > *grant*) in working

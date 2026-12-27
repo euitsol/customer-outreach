@@ -58,6 +58,9 @@ While you talk you see the words, and how long its last reply took.
 
 Under **Live** at the top of the page you see every AI call while it happens: whom it rings, how long it lasts and every word, a second or two after it is written down. You don't need to refresh. The words of the agent can appear a little before they are spoken.
 
+* **Listen** lets you hear both sides while they talk. They can't hear you. Press it while the phone rings and the sound starts when they pick up; the next calls are heard too, until you press **Stop listening** or leave the page. Nothing is recorded, so you can't play a call back later.
+* If somebody asks, the agent says that the sound is not recorded, that the words are written down and that a colleague may be listening. In some countries and US states you must tell people beforehand that somebody listens: check this for the places you call, and add a sentence to the script's opening if you need it.
+* Calls on which Claude itself talks can't be listened to.
 * **Hang up** ends the call at once.
 * When the call is over, the result and what the agent did stay there until the next call. The lists below renew themselves.
 * It shows calls started by anybody, planned calls and calls by Claude too.

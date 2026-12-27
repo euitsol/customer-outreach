@@ -140,6 +140,7 @@ def _live_view(row):
             "transcript": [] if ringing else list(row.transcript or []), "did": [a["text"] for a in row.actions or []],
             "outcome": call_agent.OUTCOMES.get(row.outcome, row.outcome) if over else None, "error": row.error,
             "url": url_for("call_agent.test", call_id=row.id),
+            "listen_url": url_for("call_agent.listen", call_id=row.id) if agent_phone.can_listen(row) else None,
             "hangup_url": url_for("call_agent.hang_up", call_id=row.id) if call is not None and not over else None}
 
 
@@ -157,6 +158,21 @@ def live():
     drafts = [e.id for e in scheduled.drafts(sess)]
     stamp = hashlib.sha256(repr((recent, plans, drafts)).encode()).hexdigest()[:16]
     return jsonify(calls=[_live_view(r) for r in rows], stamp=stamp)
+
+
+@bp.route("/calls/agent/phone/<int:call_id>/listen", methods=["POST"])
+def listen(call_id):
+    """A ticket to hear a call that is going on; the browser takes it to the caller service."""
+    row = db().get(AgentCall, call_id)
+    if row is None or row.call is None:
+        return jsonify(error="No such call."), 404
+    try:
+        ticket = agent_phone.listen(db(), row, actor())
+    except ValueError as e:
+        db().rollback()
+        return jsonify(error=str(e)), 409
+    db().commit()
+    return jsonify(id=row.id, ticket=ticket, ws_url=config.CALL_AGENT_WS_URL, ws_port=config.CALL_AGENT_PORT)
 
 
 @bp.route("/calls/agent/phone/<int:call_id>/hangup", methods=["POST"])

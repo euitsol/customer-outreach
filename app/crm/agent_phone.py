@@ -6,7 +6,10 @@ On one of our own phones it is a rehearsal: what the agent promises is only writ
 is done afterwards: the summary email is drafted (`call_email`; it waits in the Outbox for approval), a
 callback becomes a task, "don't call again" an opt-out.
 """
+import hashlib
+import hmac
 import secrets
+import time
 
 from app import config
 from app.channels import voice
@@ -17,6 +20,7 @@ from app.models import AgentCall
 AGENT = audit.Actor("system", label="AI agent")
 NO_SOUND = ("The call was answered, but its sound did not reach the AI agent. Check that the caller container runs and "
             "that /agent-audio is published (docs/OPERATIONS.md).")
+LISTEN_SECONDS = 60          # a listening ticket is used at once
 SORRY = "Sorry, I have a technical problem and have to end this call. Goodbye."
 
 
@@ -62,6 +66,34 @@ def hang_up(session, row):
             voice.hang_up(row.call.external_id)
         except voice.VoiceError as e:
             raise ValueError(str(e)) from None
+
+
+# ---------------------------------------------------------------------- listening in
+
+def _seal(conversation_id, until):
+    return hmac.new(config.SECRET_KEY.encode(), f"listen:{conversation_id}:{until}".encode(), hashlib.sha256).hexdigest()
+
+
+def can_listen(row):
+    """Only the agent's own phone calls have sound here: on Claude's calls Twilio does the talking."""
+    return row.call_id is not None and not row.by_claude and row.turn != "over"
+
+
+def listen(session, row, actor=None):
+    """A ticket with which the panel hears this call from the caller process. Nothing is recorded, but who listened is
+    noted. No commit."""
+    if not can_listen(row):
+        raise ValueError("This call can't be listened to: it is over, or Claude is the one talking.")
+    until = int(time.time()) + LISTEN_SECONDS
+    audit.record(session, actor, "listen", "agent_call", row.id, {"to": row.call.to_number})
+    return f"{until}.{_seal(row.id, until)}"
+
+
+def may_listen(conversation_id, ticket):
+    """Is this a ticket `listen` gave out for this call, less than a minute ago?"""
+    until, _, seal = str(ticket or "").partition(".")
+    return (isinstance(conversation_id, int) and until.isascii() and until.isdigit() and int(until) >= time.time()
+            and hmac.compare_digest(seal.encode(), _seal(conversation_id, until).encode()))
 
 
 # ---------------------------------------------------------------------- Twilio's side

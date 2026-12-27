@@ -8,6 +8,9 @@ frames are sound (16 kHz up, 24 kHz down) and text frames are JSON.
 
 Phone calls (`agent_phone.start`) arrive on the same address: Twilio opens the WebSocket, says "connected", and its
 start message carries the ticket.
+
+A panel can listen to a phone call on this address too (`agent_phone.listen` gives the ticket): it gets a copy of the
+sound of both sides, which is not kept anywhere.
 """
 import asyncio
 import json
@@ -30,7 +33,11 @@ from app.voice_agent.phone import PhoneLine
 PATH = "/agent-audio"
 TICKET_SECONDS = 10
 MAX_FRAME = 64 * 1024
+MAX_LISTENERS = 5               # per call
+LISTEN_PIECE = 1600             # bytes: 0.1 s of phone sound at once, instead of 50 messages a second
+LISTEN_BEHIND = 300             # pieces a slow browser may be behind before it is dropped
 _live = set()                   # agent_calls ids being talked in right now
+_listeners = {}                 # agent_calls id of a phone call going on -> queues of the panels listening
 
 
 class BrowserLine:
@@ -149,6 +156,66 @@ async def _talk(line, call, store=call_agent.finish):
         await line.show(type="ended", how=stopped)
 
 
+def _share(call_id):
+    """What the phone line calls with every piece of sound: a copy for whoever listens. Never waits, so it can't
+    disturb the call."""
+    held = bytearray()
+
+    def overheard(who, sound):
+        queues = _listeners.get(call_id)
+        if not queues:
+            held.clear()
+            return
+        if who == "person":
+            held.extend(sound)
+            if len(held) < LISTEN_PIECE:
+                return
+            piece = b"\x00\x00" + bytes(held)              # two bytes in front keep the samples aligned
+            held.clear()
+        else:
+            piece = b"\x01\x00" + sound if who == "agent" else {"type": "clear"}
+        for queue in list(queues):
+            if queue.qsize() >= LISTEN_BEHIND:
+                queues.discard(queue)
+                queue.put_nowait(None)
+            else:
+                queue.put_nowait(piece)
+    return overheard
+
+
+async def _listen(ws, hello):
+    """A panel hears a phone call until it is over or the page is closed. What it sends is ignored."""
+    call_id = hello.get("listen")
+    if not agent_phone.may_listen(call_id, hello.get("ticket")):
+        return await _refuse(ws, "This link to the call has expired. Press Listen again.")
+    queues = _listeners.get(call_id)
+    if queues is None:
+        return await _refuse(ws, "The call is not connected.")
+    if len(queues) >= MAX_LISTENERS:
+        return await _refuse(ws, "Too many people are listening to this call.")
+    queue = asyncio.Queue()
+    queues.add(queue)
+
+    async def send():
+        await ws.send_json({"type": "listening"})
+        while (piece := await queue.get()) is not None:
+            await (ws.send_bytes(piece) if isinstance(piece, bytes) else ws.send_json(piece))
+        await ws.send_json({"type": "over"})
+        await ws.close()
+
+    async def gone():
+        while (await ws.receive())["type"] != "websocket.disconnect":
+            pass
+    jobs = [asyncio.create_task(send()), asyncio.create_task(gone())]
+    try:
+        await asyncio.wait(jobs, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        queues.discard(queue)
+        for job in jobs:
+            job.cancel()
+        await asyncio.gather(*jobs, return_exceptions=True)
+
+
 def _finish_test(session, call_id, **result):
     """A browser test is over: store it, with the email as it would be."""
     row = call_agent.finish(session, call_id, **result)
@@ -175,6 +242,8 @@ async def agent_audio(ws):
         return await _refuse(ws, "The browser did not identify itself.")
     if hello is None:
         return
+    if isinstance(hello, dict) and "listen" in hello:
+        return await _listen(ws, hello)
     store = _finish_test
     if isinstance(hello, dict) and hello.get("event") == "connected":           # Twilio: a phone call
         line, store = PhoneLine(ws), agent_phone.finish
@@ -190,10 +259,15 @@ async def agent_audio(ws):
     if call is None:
         return await _refuse(ws, "This conversation has expired. Press Start again.")
     _live.add(call["id"])
+    if isinstance(line, PhoneLine):
+        _listeners[call["id"]] = set()
+        line.overheard = _share(call["id"])
     try:
         await _talk(line, call, store)
     finally:
         _live.discard(call["id"])
+        for queue in _listeners.pop(call["id"], ()):
+            queue.put_nowait(None)
     try:
         await ws.close()
     except (RuntimeError, WebSocketDisconnect):

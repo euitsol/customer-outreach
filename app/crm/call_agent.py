@@ -270,7 +270,9 @@ def build_brief(session, script, company=None, claude=False, person=None, phone=
             "end_call with the outcome voicemail.\n"
             "- When they want the website report, use send_report and say that you will email it to them. For a callback, "
             "say that a colleague will call.\n"
-            "- The line can be bad: ask again when something makes no sense.")
+            "- The line can be bad: ask again when something makes no sense.\n"
+            "- If they ask whether the call is recorded or somebody else is listening: the sound is not recorded, what is said "
+            "is written down as text, and a colleague may be listening along. If they mind, offer to end the call.")
     if script.email_after:
         sections.append(f"# Email about this conversation\n{_EMAIL[claude]}")
     sections.append(
