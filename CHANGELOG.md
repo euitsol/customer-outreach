@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The AI agent page shows the **Twilio balance** and warns when it is low (`TWILIO_LOW_BALANCE`, default 10); Google's balance
+  can only be seen in Google AI Studio, which is linked.
 - **Planned AI calls**: *Calls > AI agent > Planned calls* phones several people one after the other, now or at a set time.
   A website without a recent report is checked before the call. Migration 0012.
 - The AI agent knows the person's name, role, business and the previous AI call, and tells people they will get an **email

@@ -98,6 +98,7 @@ API = "https://api.twilio.com/2010-04-01"
 AI_PATH = "/webhooks/twilio/voice/ai"        # Claude talks: + /<agent_calls id>, /heard, /machine
 AGENT_PATH = "/webhooks/twilio/voice/agent"  # the AI agent talks: + /<agent_calls id>, /after
 RING_SECONDS = 30
+BALANCE_SECONDS = 300
 # (language, sounds like a man) -> Twilio's name for a natural voice
 SPEAKERS = {("en-GB", False): "Polly.Amy-Neural", ("en-GB", True): "Polly.Brian-Neural",
             ("en-US", False): "Polly.Danielle-Neural", ("en-US", True): "Polly.Stephen-Neural"}
@@ -112,10 +113,14 @@ class VoiceError(Exception):
 
 
 def _calls_api(path, data):
-    url = f"{API}/Accounts/{config.TWILIO_ACCOUNT_SID}/Calls{path}.json"
+    return _request("POST", f"/Calls{path}.json", data)
+
+
+def _request(method, path, data=None, timeout=15):
+    url = f"{API}/Accounts/{config.TWILIO_ACCOUNT_SID}{path}"
     try:
-        with httpx.Client(timeout=15) as client:
-            resp = client.post(url, data=data, auth=(config.TWILIO_ACCOUNT_SID, config.TWILIO_AUTH_TOKEN))
+        with httpx.Client(timeout=timeout) as client:
+            resp = client.request(method, url, data=data, auth=(config.TWILIO_ACCOUNT_SID, config.TWILIO_AUTH_TOKEN))
     except httpx.HTTPError as e:
         raise VoiceError(f"Could not reach Twilio: {e}") from None
     try:
@@ -125,6 +130,22 @@ def _calls_api(path, data):
     if resp.status_code >= 400:
         raise VoiceError(f"Twilio: {body.get('message') or f'HTTP {resp.status_code}'}", code=body.get("code"))
     return body
+
+
+_balance = {"at": 0, "value": None}
+
+
+def balance():
+    """What is left on the Twilio account, for calls and WhatsApp: (amount, currency). Remembered for a few minutes
+    (Twilio itself is a little behind). Raises VoiceError, also for a subaccount: only the main account has one."""
+    if _balance["value"] is None or time.monotonic() - _balance["at"] > BALANCE_SECONDS:
+        body = _request("GET", "/Balance.json", timeout=8)
+        try:
+            _balance["value"] = float(body["balance"]), body.get("currency") or ""
+        except (KeyError, TypeError, ValueError):
+            raise VoiceError("Twilio gave no balance for this account.") from None
+        _balance["at"] = time.monotonic()
+    return _balance["value"]
 
 
 def place_call(number, path, max_seconds, detect_machine=False):

@@ -193,3 +193,27 @@ def test_phoning_from_the_page(db, script, twilio):  # noqa: F811
     assert c.post(started["hangup_url"], headers=head).get_json() == {"ok": True}
     assert "Phone call by the agent" in c.get(started["url"]).get_data(as_text=True)
     assert db.query(AgentCall).count() == 1
+
+
+def test_twilio_balance(db, twilio, monkeypatch):  # noqa: F811
+    app.config["TESTING"] = True
+    c = app.test_client()
+    assert c.get("/calls/agent/balance.json").status_code == 302                    # signed out
+    c.post("/login", data={"username": "admin", "password": "secret"})
+    answers, asked = [{"balance": "23.456", "currency": "USD"}], []
+
+    def twilio_says(method, path, data=None, timeout=15):
+        asked.append((method, path))
+        return answers[-1]
+    monkeypatch.setattr(voice, "_request", twilio_says)
+    monkeypatch.setattr(voice, "_balance", {"at": 0, "value": None})
+    assert c.get("/calls/agent/balance.json").get_json() == {"text": "23.46 USD", "low": False}
+    c.get("/calls/agent/balance.json")
+    assert asked == [("GET", "/Balance.json")]                                      # remembered for a while
+    monkeypatch.setattr(voice, "_balance", {"at": 0, "value": None})
+    answers.append({"balance": "3.10", "currency": "USD"})
+    assert c.get("/calls/agent/balance.json").get_json()["low"] is True
+    monkeypatch.setattr(voice, "_balance", {"at": 0, "value": None})
+    answers.append({"balance": None})                                               # a subaccount
+    assert c.get("/calls/agent/balance.json").status_code == 502
+    assert "Twilio balance" in c.get("/calls/agent").get_data(as_text=True)

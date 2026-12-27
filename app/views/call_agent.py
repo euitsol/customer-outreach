@@ -28,6 +28,18 @@ def index():
                            there=lambda p: claude_calls.where(p.person, at=p.call_at) if p.person else None)
 
 
+@bp.route("/calls/agent/balance.json")
+def balance():
+    """The Twilio balance; asked for by the page once it is shown, so a slow Twilio never holds the page up."""
+    if not voice.configured():
+        return jsonify(error="Phone calls are not set up yet."), 409
+    try:
+        amount, currency = voice.balance()
+    except voice.VoiceError as e:
+        return jsonify(error=str(e)), 502
+    return jsonify(text=f"{amount:,.2f} {currency}".strip(), low=amount < config.TWILIO_LOW_BALANCE)
+
+
 @bp.route("/calls/agent/companies.json")
 def companies():
     """Companies with a website matching what is typed in the test panel."""

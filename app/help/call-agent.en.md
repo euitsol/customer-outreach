@@ -86,4 +86,5 @@ When Claude is connected to the CRM ([API keys](/help/api-keys)), it can phone s
 * The free tier allows only a few conversations a day. When it is used up, the page says so; try again the next day.
 * **Reply wait** is how long you waited after you stopped talking. It is measured in your browser, so background noise makes it less exact.
 * If a call was answered but the agent was not heard, the conversation page says so: ask whoever runs the server to check the caller service.
+* **Twilio balance** at the top is what is left for calls and WhatsApp; it can be some minutes old and turns red when it is low. Google does not let us show its balance: open Google AI Studio and look under Billing. When either is used up, the agent stops working.
 * If the page says the agent is not set up yet or cannot be reached, ask whoever runs the server.

@@ -64,6 +64,7 @@ GEMINI_LIVE_MODEL = os.environ.get("GEMINI_LIVE_MODEL", "") or "gemini-live-1"
 CALL_AGENT_PORT = int(os.environ.get("CALL_AGENT_PORT") or 8093)
 CALL_AGENT_WS_URL = os.environ.get("CALL_AGENT_WS_URL", "")                  # empty: worked out from the panel's address
 CALL_AGENT_MAX_SESSIONS = int(os.environ.get("CALL_AGENT_MAX_SESSIONS") or 3)   # conversations at the same time
+TWILIO_LOW_BALANCE = float(os.environ.get("TWILIO_LOW_BALANCE") or 10)        # warn on the AI agent page below this
 CLAUDE_CALLS_PER_DAY = int(os.environ.get("CLAUDE_CALLS_PER_DAY") or 20)     # phone calls an AI may place per day: the agent and Claude
 
 # --- MCP server (Claude). The HTTP transport requires an API key created in Settings > API keys.

@@ -10,6 +10,13 @@
 
 {% if not ready %}<div class="banner">The AI agent is not set up yet: add <code>GEMINI_API_KEY</code> to <code>.env</code> (free from Google AI Studio) and restart. You can already write scripts.</div>{% endif %}
 
+{% if ready or voice_ready %}
+<div class="row small mb2" id="balance" data-url="{{ url_for('call_agent.balance') if voice_ready }}">
+  {% if voice_ready %}<span>Twilio balance: <b data-el="twilio">…</b></span><a href="https://console.twilio.com" target="_blank" rel="noopener">Top up</a>{% endif %}
+  {% if ready %}<span class="muted">Google can't show its balance here:</span><a href="https://aistudio.google.com" target="_blank" rel="noopener">open Google AI Studio (Billing)</a>{% endif %}
+</div>
+{% endif %}
+
 <div class="grid g-side calls-grid" style="align-items:start">
   <div class="stack">
     <div class="card">
@@ -106,4 +113,14 @@
   </div>
 </div>
 {% endblock %}
-{% block scripts %}{% if ready and scripts %}<script src="{{ url_for('static', filename='agent.js') }}?v=5"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if voice_ready %}<script>
+(async function () {
+  const box = document.getElementById("balance"), out = box.querySelector('[data-el="twilio"]');
+  try {
+    const resp = await fetch(box.dataset.url, { credentials: "same-origin" }), got = await resp.json();
+    if (!resp.ok) throw new Error(got.error);
+    out.textContent = got.text;
+    if (got.low) { out.textContent += " (low: calls stop when it is used up)"; out.style.color = "var(--bad)"; }
+  } catch (e) { out.textContent = "not available"; out.title = e.message || ""; }
+})();
+</script>{% endif %}{% if ready and scripts %}<script src="{{ url_for('static', filename='agent.js') }}?v=5"></script>{% endif %}{% endblock %}

@@ -42,6 +42,7 @@ advisory lock, so exactly one container migrates) and default rows.
 | `GEMINI_API_KEY` | for the AI agent | Google AI Studio key; empty = the AI agent page only lets you write scripts |
 | `GEMINI_LIVE_MODEL` | no | Default `gemini-live-1` |
 | `CALL_AGENT_MAX_SESSIONS` | no | Test conversations at the same time (default 3) |
+| `TWILIO_LOW_BALANCE` | no | The AI agent page warns when the Twilio balance is below this (default 10, in the account's currency) |
 | `CLAUDE_CALLS_PER_DAY` | no | Phone calls an AI may place in 24 hours, the agent and Claude together (default 20) |
 | `CALL_AGENT_WS_URL` | no | WebSocket address for browsers when it is not `wss://<panel host>/agent-audio` |
 | `MCP_HOST`, `MCP_PORT` | no | MCP bind address (`0.0.0.0:8092` inside the container) |
