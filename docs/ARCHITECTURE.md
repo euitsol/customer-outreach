@@ -43,7 +43,7 @@ app/
   site_checker.py      container that queues due websites and runs the checks (Dockerfile.checker)
   warmup.py            mailbox warm-up: ramp brake, daily plan, warm-up sender, seed replies, message library
   warmup_content.py    built-in warm-up sentences (used while the message library is empty)
-  worker.py            sending loop (pick manual queue, then due enrollments) + WhatsApp and warm-up threads
+  worker.py            sending loop (pick manual queue, then due enrollments) + WhatsApp, warm-up and scheduled-email threads
   reply_checker.py     IMAP loop (replies, bounces, inbox logging)
   mcp_server.py        MCP server (stdio / streamable HTTP + bearer auth)
   manage.py            CLI (status, reset, seed, create-user, create-api-key)
@@ -66,6 +66,11 @@ messages) else `pick_auto` (due enrollment in an active campaign that is sendabl
 consent OK, not blocked by retries, campaign has a mailbox with room) → `sender.send_stage` picks the mailbox
 (`mailboxes.choose`), renders merge fields, adds tracking, delivers over that mailbox's SMTP → on success: message `sent`, enrollment stage advances, `events(sent)`, conversation message
 linked to the person's email thread, next due time recomputed → sleep a random delay.
+
+**Scheduled one-to-one email** (`crm/scheduled.run_due`, every 30 seconds in a worker thread): claim the next due
+row (`sending`, committed) → skip it when `only_if_no_reply` and the person wrote since → `conversations.send`
+(consent, suppression, thread, mailbox, inbox log) → store the outcome. A row left in `sending` for 15 minutes
+means the worker died half-way: it is marked failed, never sent again by itself.
 
 **Reply / bounce** (`reply_checker.handle_message`): own mail ignored; bounces mark enrollments, contact
 point and suppression; auto-replies ignored; replies match by `In-Reply-To/References` → sent

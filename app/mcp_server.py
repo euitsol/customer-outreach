@@ -33,11 +33,16 @@ Working rules:
   the new ones in one call) instead of one call per person. Tell the user the totals before creating.
 - Prefer updating existing records over creating new ones, and log what you did with `log_activity`
   (kind "note") when you research or summarise something about a person, company or deal.
-- `send_message` and `set_campaign_status` reach real people. Only call them when the user has asked
-  for that specific message or action; show the user the final text first unless they said not to.
+- `send_message`, `schedule_email` and `set_campaign_status` reach real people. Only call them when the user
+  has asked for that specific message or action; show the user the final text first unless they said not to.
+- Emails. One person, now: `send_message`. One person, later or as a follow-up: `schedule_email`. A sequence, or
+  the same email to many people: `create_campaign` with stages, `enroll_in_campaign`, then `set_campaign_status`.
+- Designed HTML emails: start the body with <table>, <div>, <html> or <!doctype html>, use inline styles,
+  tables for layout, images by https URL and a width of about 600px. Send the user a `send_test_email` first.
 - WhatsApp only allows free text within 24 hours of the person's last message; otherwise use an
   approved template (`template` argument). `get_conversation` tells you whether the window is open.
-- Dates/times are ISO 8601 in UTC (e.g. 2026-11-03T09:30).
+- Dates/times are ISO 8601 in UTC (e.g. 2026-11-03T09:30), or with an offset (2026-11-03T15:30+06:00). The user
+  thinks in local time: `crm_overview` gives the current time in both; repeat the local time back to them.
 """
 
 server = MCPServer(name="Outreach CRM", instructions=INSTRUCTIONS, version="1.0")
@@ -83,6 +88,8 @@ def _call(ctx, scope, fn, *args, **kwargs):
     session = SessionLocal()
     try:
         actor, scopes = _identity(session, ctx)
+        if callable(scope):                    # depends on the record, e.g. a running campaign needs `send`
+            scope = scope(session)
         if scope not in scopes:
             raise ToolError(f"This API key does not have the '{scope}' permission. Ask the user to create a key "
                             f"with '{scope}' in Workspace > API keys if they want Claude to do this.")
@@ -345,23 +352,63 @@ async def list_campaigns(ctx: Context, include_archived: bool = False) -> list:
 
 
 @server.tool(annotations=READ)
-async def get_campaign(campaign_id: int, ctx: Context) -> dict:
-    """One campaign: its sequence stages with per-stage funnel numbers and engagement."""
-    return await run(ctx, "read", actions.get_campaign, campaign_id)
+async def get_campaign(campaign_id: int, ctx: Context, include_bodies: bool = False) -> dict:
+    """One campaign: its sequence stages with per-stage funnel numbers and engagement. include_bodies=true adds
+    each stage's full text or HTML (needed before editing one). unknown_merge_fields would come out blank."""
+    return await run(ctx, "read", actions.get_campaign, campaign_id, include_bodies)
 
 
 @server.tool(annotations=WRITE)
 async def create_campaign(name: str, ctx: Context, channel: str = "email", description: str | None = None,
-                          daily_limit: int | None = None, steps: list[dict] | None = None) -> dict:
+                          daily_limit: int | None = None, steps: list[dict] | None = None,
+                          start_at: str | None = None, mailbox_ids: list[int] | None = None) -> dict:
     """Create a DRAFT campaign (nothing is sent). channel: email | whatsapp. steps: [{name, delay_days or
     delay_hours, subject, body, wa_template}]. A WhatsApp stage needs wa_template = the approved Twilio template
     (its name from list_whatsapp_templates, or its Content SID HX...) and puts its template values in body,
     separated by | (e.g. "{{first_name|there}} | {{company}}").
     An email body is plain text, or a designed HTML email when it starts with <table>, <div>, <html> or
     <!doctype html> (inline styles, images by https URL, merge fields allowed).
-    Omit steps for the default three email stages. Enroll people with enroll_in_campaign; starting it is
+    Each delay is the wait after the previous stage; a follow-up without a subject replies in the same thread, and
+    the sequence stops for anyone who replies. start_at: the first email is not sent before this time (the
+    campaign must also be started). mailbox_ids: mailboxes to rotate through (default: the main one).
+    Omit steps for three empty email stages. Enroll people with enroll_in_campaign; starting it is
     set_campaign_status."""
-    return await run(ctx, "write", actions.create_campaign, name, channel, description, daily_limit, steps)
+    return await run(ctx, "write", actions.create_campaign, name, channel, description, daily_limit, steps, start_at,
+                     mailbox_ids)
+
+
+@server.tool(annotations=WRITE)
+async def update_campaign(campaign_id: int, ctx: Context, name: str | None = None, description: str | None = None,
+                          daily_limit: int | None = None, start_at: str | None = None,
+                          mailbox_ids: list[int] | None = None) -> dict:
+    """Change a campaign's settings; only the fields you pass change. start_at: don't send the first email before
+    this time ("now" removes it). daily_limit=0 removes the campaign's own limit. While the campaign is active
+    this needs the 'send' permission."""
+    return await run(ctx, lambda s: actions.campaign_edit_scope(s, campaign_id), actions.update_campaign, campaign_id,
+                     name, description, daily_limit, start_at, mailbox_ids)
+
+
+@server.tool(annotations=WRITE)
+async def save_campaign_stage(campaign_id: int, ctx: Context, stage: int | None = None, subject: str | None = None,
+                              body: str | None = None, delay_days: int | None = None, delay_hours: int | None = None,
+                              name: str | None = None, wa_template: str | None = None) -> dict:
+    """Add a follow-up to a campaign's sequence (omit `stage`), or change an existing stage (stage = its position,
+    1-based; only the fields you pass change). body: plain text or a designed HTML email, merge fields allowed.
+    delay_days or delay_hours: the wait after the previous stage. subject="" replies in the same thread.
+    In an active campaign a new follow-up also goes to people who already finished the sequence without replying,
+    once the delay since their last email has passed, and this needs the 'send' permission: check with the user."""
+    return await run(ctx, lambda s: actions.campaign_edit_scope(s, campaign_id), actions.save_campaign_stage,
+                     campaign_id, stage, subject, body, delay_days, delay_hours, name, wa_template)
+
+
+@server.tool(annotations=OUTWARD)
+async def send_test_email(to_email: str, ctx: Context, campaign_id: int | None = None, stage: int = 1,
+                          subject: str | None = None, body: str | None = None, mailbox_id: int | None = None) -> dict:
+    """Send a test to the user's own address (never to a client) to check how an email looks. Either a campaign
+    stage (campaign_id + stage; merge fields are filled in for the first person enrolled) or a one-to-one email
+    (subject + body). The subject gets a [TEST] prefix and nothing is logged on a person. Requires the 'send'
+    permission."""
+    return await run(ctx, "send", actions.send_test_email, to_email, campaign_id, stage, subject, body, mailbox_id)
 
 
 @server.tool(annotations=WRITE)
@@ -428,13 +475,53 @@ async def send_message(person_id: int, channel: str, ctx: Context, body: str | N
     """Send an email or WhatsApp message to a person right now and log it in the inbox. channel: email |
     whatsapp. Email replies continue the last thread when subject is omitted. For WhatsApp outside the 24h
     window pass an approved `template` name (+ template_params). An email body that starts with <table>, <div>,
-    <html> or <!doctype html> is sent as a designed HTML email; anything else is plain text.
+    <html> or <!doctype html> is sent as a designed HTML email; anything else is plain text. Write the final
+    text: merge fields are not filled in here. To send later use schedule_email.
     Respects opt-outs and do-not-contact.
     Email goes out from the mailbox that last wrote in the thread unless `mailbox_id` is given (see
     list_mailboxes). This reaches a real person: only send what the user asked for. Requires the 'send'
     permission."""
     return await run(ctx, "send", actions.send_message, person_id, channel, body, subject, conversation_id,
                      template, template_language, template_params, mailbox_id)
+
+
+@server.tool(annotations=OUTWARD)
+async def schedule_email(person_id: int, send_at: str, body: str, only_if_no_reply: bool, ctx: Context,
+                         subject: str | None = None, mailbox_id: int | None = None) -> dict:
+    """Schedule a one-to-one email to a person; it goes out by itself at send_at. Call it several times for a
+    series of follow-ups. send_at: ISO 8601 in UTC (2026-11-03T09:30) or with an offset (2026-11-03T15:30+06:00);
+    the result repeats it in the user's local time: confirm that to them.
+    only_if_no_reply: true for a follow-up (it is not sent if the person writes to us before then), false for an
+    email that must go out regardless. subject: omit it to reply in the current email thread.
+    body: the final text, plain or a designed HTML email starting with <table>, <div>, <html> or <!doctype html>
+    (merge fields are not filled in here). Opt-outs and do-not-contact are checked now and again when it is sent.
+    This reaches a real person: only schedule what the user asked for. Requires the 'send' permission."""
+    return await run(ctx, "send", actions.schedule_email, person_id, send_at, body, only_if_no_reply, subject,
+                     mailbox_id)
+
+
+@server.tool(annotations=READ)
+async def list_scheduled_emails(ctx: Context, status: str = "scheduled", person_id: int | None = None,
+                                include_body: bool = False, limit: int = 50) -> dict:
+    """One-to-one emails made with schedule_email, soonest first. status: scheduled | sending | sent | skipped
+    (the person replied first) | failed | cancelled | all. Campaign emails are not here (see get_campaign)."""
+    return await run(ctx, "read", actions.list_scheduled_emails, status, person_id, include_body, limit)
+
+
+@server.tool(annotations=OUTWARD)
+async def update_scheduled_email(scheduled_id: int, ctx: Context, send_at: str | None = None,
+                                 subject: str | None = None, body: str | None = None,
+                                 only_if_no_reply: bool | None = None, mailbox_id: int | None = None) -> dict:
+    """Change an email that is still waiting to be sent: its time, text or conditions. Only the fields you pass
+    change. Requires the 'send' permission."""
+    return await run(ctx, "send", actions.update_scheduled_email, scheduled_id, send_at, subject, body,
+                     only_if_no_reply, mailbox_id)
+
+
+@server.tool(annotations=WRITE)
+async def cancel_scheduled_email(scheduled_id: int, ctx: Context) -> dict:
+    """Cancel an email that is still waiting to be sent. Nothing goes out."""
+    return await run(ctx, "write", actions.cancel_scheduled_email, scheduled_id)
 
 
 # ---------------------------------------------------------------------- saved templates

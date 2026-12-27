@@ -14,7 +14,7 @@ deals and tasks, enroll people in campaigns, read the inbox and - with your perm
 |---|---|
 | `read` | search and view people, companies, deals, tasks, campaigns, conversations |
 | `write` | create / update people, companies, deals, tasks; log notes; merge people; enroll in campaigns |
-| `send` | email or WhatsApp people, start / pause / archive campaigns (things that reach real people) |
+| `send` | email people now or at a set time, WhatsApp people, start / pause / archive campaigns, change a running campaign (things that reach real people) |
 
 Start with `read` + `write`. Add `send` only to a key you want Claude to send messages with. The key is
 shown **once**; copy it. Keys can expire and be revoked; *Last used* shows activity.
@@ -71,8 +71,11 @@ The server must be reachable over HTTPS.
 | `create_deal`, `update_deal` | write | Stage by name (`"Proposal sent"`, `"Won"`), amount, close date, contacts, lost reason |
 | `log_activity` | write | Note / call / meeting on a person, company or deal |
 | `list_tasks`, `create_task`, `update_task` | read / write | Follow-ups: open, today, overdue, done |
-| `list_campaigns`, `get_campaign` | read | Campaigns and per-stage funnel |
-| `create_campaign` | write | Create a **draft** email or WhatsApp campaign with its stages (WhatsApp stage = Twilio template name or Content SID + template values) |
+| `list_campaigns`, `get_campaign` | read | Campaigns and per-stage funnel; `include_bodies` adds each stage's text or HTML |
+| `create_campaign` | write | Create a **draft** email or WhatsApp campaign with its stages (WhatsApp stage = Twilio template name or Content SID + template values). Optional `start_at` and `mailbox_ids` |
+| `update_campaign` | write (**send** while active) | Name, description, daily limit, start time, mailboxes |
+| `save_campaign_stage` | write (**send** while active) | Add a follow-up at the end of the sequence, or change a stage's subject, text / HTML or delay |
+| `send_test_email` | **send** | Send a campaign stage, or a one-to-one email, to your own address with a [TEST] subject |
 | `list_templates` | read | Saved templates on the Templates page (email and WhatsApp); filter by channel or text |
 | `create_template`, `update_template` | write | Save / change a template: email subject + body, or WhatsApp Content SID (or Twilio template name) + values. Updates change only the fields given |
 | `list_whatsapp_templates` | read | Twilio WhatsApp templates with sid, body and approval status (approved / pending / rejected...); filter by status |
@@ -82,6 +85,10 @@ The server must be reachable over HTTPS.
 | `set_campaign_status` | **send** | Start / pause / archive a campaign |
 | `list_conversations`, `get_conversation` | read | Inbox threads and messages; WhatsApp 24h window status |
 | `send_message` | **send** | Email or WhatsApp a person now (respects opt-outs, do-not-contact, 24h rule). Optional `mailbox_id` picks the sending mailbox |
+| `schedule_email` | **send** | One-to-one email at a set time; `only_if_no_reply` holds a follow-up back when the person writes first |
+| `list_scheduled_emails` | read | What is waiting, sent, skipped, failed or cancelled |
+| `update_scheduled_email` | **send** | Change the time, text or conditions of an email that is still waiting |
+| `cancel_scheduled_email` | write | Cancel one that is still waiting |
 | `list_mailboxes` | read | Sending mailboxes with id, status, daily limit, today's limit (warm-up ramp), sent today and warm-up state (no passwords) |
 | `list_warmup_messages` | read | The warm-up message library (new-thread messages and replies) with how often each was used |
 | `create_warmup_messages` | write | Add warm-up messages (`[{kind, subject, body}]`, up to 200, no links). Nothing is sent now |
@@ -92,6 +99,25 @@ log a summary note, propose a next step).
 
 The server also gives Claude standing instructions: search before creating, prefer updates, log what it
 did, never send or start campaigns unless you asked, and how the WhatsApp window works.
+
+### Designed HTML emails and follow-ups
+
+Any email body (`send_message`, `schedule_email`, campaign stages, templates) that starts with `<table>`, `<div>`,
+`<html>` or `<!doctype html>` is sent as a designed email; a text version is added automatically.
+
+| You want | Claude uses |
+|---|---|
+| One person, now | `send_message` |
+| One person, later, or a follow-up if they don't answer | `schedule_email` (several calls for a series) |
+| A sequence, or the same email to many people | `create_campaign` with stages, `enroll_in_campaign`, `set_campaign_status` |
+
+* Scheduled one-to-one emails go out within about 30 seconds of their time. You chose the time, so the send window
+  and daily limits of campaigns don't apply; *Pause all sending* does (they go out when you resume).
+* Opt-outs, do-not-contact and the suppression list are checked when scheduling and again when sending.
+* A temporary mail server problem is retried twice, 10 and 20 minutes later. A failed email shows its reason in the
+  Outbox.
+* Merge fields work in campaigns only. One-to-one emails need the final text; `{{...}}` is refused when scheduling.
+* Times are UTC, or carry an offset (`2026-11-03T15:30+06:00`). Results repeat the time in the CRM's timezone.
 
 ## 4. Safety model
 
@@ -115,6 +141,10 @@ did, never send or start campaigns unless you asked, and how the WhatsApp window
 * "Add these three emails to the Ireland hospitality campaign." → `enroll_in_campaign`.
 * "Refresh the warm-up messages: delete them all and write 30 new ones and 15 replies, casual, about
   everyday work." → `delete_warmup_messages(delete_all=true)`, `create_warmup_messages`.
+* "Email Dana this HTML proposal tomorrow at 10:00 my time, and follow up after 3 and 7 days if there is no
+  answer." → `send_test_email`, then `schedule_email` three times (needs `send`).
+* "Add a third follow-up to the Ireland campaign with this design, 5 days after the last one." →
+  `get_campaign(include_bodies=true)`, `save_campaign_stage`.
 * "Reply to Clare on WhatsApp: yes, the offer runs until Friday." → `get_conversation` (window check),
   `send_message` (needs `send`).
 

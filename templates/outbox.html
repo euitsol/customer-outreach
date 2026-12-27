@@ -30,6 +30,26 @@
 <div class="banner">Failed emails retry automatically up to <b>{{ max_attempts }}</b> times with a growing pause. After that they wait here for you: retry or skip them. WhatsApp messages that Twilio could not deliver (for example a number that is not on WhatsApp) also land here, with the reason, and are never retried automatically.</div>
 {% endif %}
 
+{% if planned %}
+<div class="card">
+  <div class="card-head"><h2>One-to-one emails with a send time</h2></div>
+  <div class="table-wrap"><table class="tbl">
+    <thead><tr><th>Person</th><th>Email</th><th>Sends</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for e in planned %}
+      <tr>
+        <td><a class="primary" href="{{ url_for('people.detail', person_id=e.person_id) }}">{{ e.person.display_name }}</a><div class="sub">{{ e.person.email or '' }}</div></td>
+        <td style="max-width:420px">{{ e.subject or 'Reply in the current thread' }}<div class="sub">{{ e.body|email_text|truncate(140) }}</div></td>
+        <td class="nowrap">{{ e.send_at|dt }}<div class="sub">{% if e.only_if_no_reply %}only if they haven't replied{% endif %}</div></td>
+        <td>{{ pill(e.status) }}<div class="sub">{{ e.error or ('by ' ~ e.created_by if e.created_by else '') }}</div></td>
+        <td class="right">{% if e.status == 'scheduled' %}<form method="post" action="{{ url_for('outbox.cancel_scheduled', sid=e.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm" data-confirm="Cancel this email? It will not be sent.">Cancel</button></form>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endif %}
+
 <div class="card">
   <form class="filters" method="get" action="{{ base_url }}" data-autosubmit>
     <input type="hidden" name="view" value="{{ view }}">

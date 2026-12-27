@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Emails planned by Claude (MCP)**: `schedule_email` sends a one-to-one email, text or designed HTML, at a set time
+  and can hold it back when the person writes first (follow-ups); `list_`, `update_` and `cancel_scheduled_email`
+  manage them, and the Outbox shows them with a Cancel button. Campaigns: `update_campaign` (start time, limit,
+  mailboxes), `save_campaign_stage` (add a follow-up or change a stage), `send_test_email`, and stage texts in
+  `get_campaign`. Times may carry an offset (`+06:00`). New table `scheduled_emails` (migration 0009).
+- An email without a subject now answers the latest email in the thread, theirs or ours, so a follow-up arrives in
+  the same thread even when the person never replied.
 - **Designed HTML emails**: an email body that starts with `<table>`, `<div>`, `<html>` or `<!doctype html>` is now
   sent as a designed email (images, buttons, layout) instead of showing its code. Works in campaigns, stage tests and
   one-to-one emails, with a text version, link tracking and the unsubscribe footer. The stage preview shows the design.

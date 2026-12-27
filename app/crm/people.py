@@ -7,7 +7,7 @@ from app.clock import utcnow
 from app.crm import audit, companies, normalize
 from app.models import (
     Activity, Call, Consent, ContactPoint, Conversation, ConversationMessage, Deal, Enrollment, Event, Person,
-    Tag, Task, deal_people,
+    ScheduledEmail, Tag, Task, deal_people,
 )
 
 FIELDS = ["first_name", "last_name", "job_title", "email", "phone", "lifecycle_stage", "lead_status", "source",
@@ -250,7 +250,7 @@ def delete(session, person, actor=None):
     from app.services import delete_enrollments
     audit.record(session, actor, "delete", "person", person.id, {"email": person.email, "name": person.full_name})
     delete_enrollments(session, [e.id for e in person.enrollments])
-    for model in (Activity, Task, Conversation, Consent):
+    for model in (Activity, Task, ScheduledEmail, Conversation, Consent):
         session.query(model).filter(model.person_id == person.id).delete(synchronize_session=False)
     session.query(Deal).filter(Deal.person_id == person.id).update({Deal.person_id: None}, synchronize_session=False)
     session.execute(deal_people.delete().where(deal_people.c.person_id == person.id))
@@ -421,7 +421,7 @@ def merge(session, keep, other, actor=None):
                                                                           synchronize_session=False)
     session.expire(keep, ["enrollments"])
     session.expire(other, ["enrollments"])
-    for model in (Activity, Task, Conversation, Call):
+    for model in (Activity, Task, Conversation, Call, ScheduledEmail):
         session.query(model).filter(model.person_id == other.id).update({model.person_id: keep.id},
                                                                         synchronize_session=False)
     session.query(Deal).filter(Deal.person_id == other.id).update({Deal.person_id: keep.id},

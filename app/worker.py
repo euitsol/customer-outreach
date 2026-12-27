@@ -11,6 +11,7 @@ from app import config, mailboxes, settings as app_settings
 from app import phone_lookup, warmup
 from app.channels import whatsapp
 from app.clock import utcnow
+from app.crm import scheduled
 from app.db import SessionLocal, init_db
 from app.models import Campaign, CampaignStep, Enrollment, Event, Message
 from app.sender import send_stage, send_whatsapp_stage
@@ -225,12 +226,28 @@ def _warmup_loop():
         time.sleep(60)
 
 
+def _scheduled_loop():
+    """One-to-one emails with a send time (crm.scheduled). In a thread of its own so that the pauses between
+    campaign emails never make them late."""
+    while True:
+        session = SessionLocal()
+        try:
+            scheduled.run_due(session)
+        except Exception:
+            session.rollback()
+            print("worker error (scheduled emails):", traceback.format_exc(), flush=True)
+        finally:
+            session.close()
+        time.sleep(30)
+
+
 def main():
     init_db()
     print("worker started", flush=True)
     # WhatsApp campaigns have their own loop so a long email run never starves them (and vice versa).
     threading.Thread(target=_loop, args=(WA,), daemon=True, name="whatsapp-worker").start()
     threading.Thread(target=_warmup_loop, daemon=True, name="warmup-worker").start()
+    threading.Thread(target=_scheduled_loop, daemon=True, name="scheduled-worker").start()
     _loop("email")
 
 

@@ -14,6 +14,8 @@ The outbox shows what is waiting to be sent and what went wrong. Open it when yo
 
 Filter by search text, campaign and stage.
 
+**One-to-one emails with a send time** are listed above the campaign emails when there are any. These are emails you asked Claude to send later ([API keys & Claude](/help/api-keys)). You see who gets it, when, and whether it is held back if the person replies first (*only if they haven't replied*). Click **Cancel** to stop one. Emails that failed or were held back stay in the list for a week, with the reason. They go out at the exact time you chose: the send window and daily limits are for campaigns, but *Pause all sending* stops them too.
+
 ## Actions
 
 Tick rows, then:

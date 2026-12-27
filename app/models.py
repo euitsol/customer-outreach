@@ -529,6 +529,32 @@ class ConversationMessage(Base):
     )
 
 
+class ScheduledEmail(Base):
+    """A one-to-one email that goes out later (crm/scheduled.py). Once sent it is a normal message in the
+    person's thread; this row keeps the plan and the outcome."""
+    __tablename__ = "scheduled_emails"
+    id = Column(Integer, primary_key=True)
+    person_id = Column(Integer, ForeignKey("people.id", ondelete="CASCADE"), nullable=False, index=True)
+    mailbox_id = Column(Integer, ForeignKey("mailboxes.id", ondelete="SET NULL"))   # empty = the thread's mailbox
+    subject = Column(String(500))                                     # empty = answer the current thread
+    body = Column(Text, nullable=False)                               # plain text or a designed HTML email
+    send_at = Column(DateTime, nullable=False)
+    only_if_no_reply = Column(Boolean, nullable=False, default=False)  # skip when the person wrote in the meantime
+    status = Column(String(15), nullable=False, default="scheduled")  # scheduled|sending|sent|skipped|failed|cancelled
+    attempts = Column(Integer, nullable=False, default=0)
+    error = Column(Text)
+    sent_at = Column(DateTime)
+    conversation_message_id = Column(BigID, ForeignKey("conversation_messages.id", ondelete="SET NULL"))
+    created_by = Column(String(200))                                  # who planned it, e.g. "mcp: <key name>"
+    created_at = _created()
+    updated_at = _updated()
+
+    person = relationship("Person")
+    mailbox = relationship("Mailbox")
+
+    __table_args__ = (Index("ix_scheduled_emails_status_send", "status", "send_at"),)
+
+
 class MediaFile(Base):
     """A file attached to an outgoing message (WhatsApp image, document, ...). Kept in the database so it
     is backed up with everything else; Twilio downloads it from the public /t/m/<token>/<name> address."""

@@ -176,6 +176,7 @@ paused, do-not-contact, or the address being on the do-not-contact list.
 - **Overview** tab: a funnel per stage (sent, opened, clicked, replied, failed, waiting) with buttons to
   retry failures, send a stage now, or cancel queued sends.
 - **Outbox**: scheduled, queued and failed messages across campaigns (email and WhatsApp; filter by channel).
+  One-to-one emails that Claude scheduled are listed on top, with a Cancel button.
 - **Activity**: every email and WhatsApp message sent from anywhere (campaigns and one-to-one from the Inbox, person pages, API); every sent / delivered / opened (read) / clicked / replied / bounced / unsubscribed event, filterable
   and exportable.
 - **Reports**: totals for a date range (emails sent, opened, clicked, replied, bounced, unsubscribed, failed)
@@ -265,6 +266,7 @@ allow it - send messages. Ask it things like:
 - "Who replied to the Ireland hospitality campaign this week, and what do they want?"
 - "Research Harcourt Hotel's account, log a summary note and suggest a next step."
 - "Create a deal for Sprout & Co, €18k, stage Qualified, and a task to send the proposal Friday."
+- "Email Dana this designed proposal tomorrow at 10:00, and follow up after 3 days if there is no answer."
 - "Draft a reply to Danielle's pricing question." (and then "send it" if the key has *send*)
 
 Set-up and the safety model (keys, permissions, audit) are in [MCP.md](MCP.md). Everything Claude

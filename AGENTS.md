@@ -29,6 +29,7 @@ outside tests (any SQLite URL works for experiments).
 | Schema change | new `app/migrations/v000N_name.py` + append to `MIGRATIONS` in `app/migrations/__init__.py` |
 | People, identities, tags, consent, merge, timeline | `app/crm/people.py` |
 | Companies / deals / tasks & notes / inbox & sending / custom fields | `app/crm/{companies,deals,activities,conversations,custom_fields}.py` |
+| One-to-one emails with a send time (MCP, sent by the worker) | `app/crm/scheduled.py` |
 | Shared use cases for REST + MCP | `app/crm/actions.py` (raise `ValueError` / `actions.NotFound` / `PermissionError`) |
 | Campaign logic (enroll, schedule, queue, unsubscribe, suppression) | `app/services.py` |
 | Website checks: checkers / queue, scores, drafts / page / process | `app/sitecheck/` / `app/crm/sitechecks.py` / `app/views/websites.py` / `app/site_checker.py` |

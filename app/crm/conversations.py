@@ -266,17 +266,45 @@ def whatsapp_window_open(conv, now=None):
     return bool(conv.last_inbound_at and now - conv.last_inbound_at < timedelta(hours=whatsapp.SERVICE_WINDOW_HOURS))
 
 
+def check_allowed(session, person, channel):
+    """Raise SendBlocked when the person may not be written to on this channel (now, or later by a schedule)."""
+    if person.do_not_contact:
+        raise SendBlocked(f"{person.display_name} is marked do-not-contact.")
+    if people_svc.consent_status(session, person, channel) == "revoked":
+        raise SendBlocked(f"{person.display_name} has opted out of {channel} messages.")
+    if channel == "email":
+        if not person.email:
+            raise SendBlocked("This person has no email address.")
+        from app.services import is_suppressed
+        if is_suppressed(session, person.email):
+            raise SendBlocked(f"{person.email} is on the do-not-contact list.")
+
+
+def send_test(session, to_email, subject, body, *, settings, mailbox_id=None):
+    """Send a one-to-one email to an address of ours to check how it looks. Nothing is recorded in a thread."""
+    from app.services import is_suppressed
+    if is_suppressed(session, to_email):
+        raise SendBlocked(f"{to_email} is on the do-not-contact list.")
+    boxes = mailboxes.usable(session)
+    mailbox = next((m for m in boxes if m.id == mailbox_id), None) if mailbox_id else (boxes[0] if boxes else None)
+    if mailbox is None:
+        raise SendBlocked("That mailbox is not available: choose an active mailbox with SMTP set up.")
+    plain, html_doc = mailer.simple_bodies(body, settings["signature"])
+    msg, _ = mailer.build_message(
+        to_email=to_email, to_name="", subject=f"[TEST] {subject}", plain=plain, html_doc=html_doc,
+        sender_name=settings["sender_name"], reply_to=settings["reply_to"] or None, from_email=mailbox.email)
+    mailer.deliver(msg, to_email, mailbox)
+
+
 def send(session, person, channel, body, *, subject=None, conversation=None, user=None, actor=None,
          template=None, template_language="en_US", template_params=None, settings=None, mailbox_id=None,
          attachment=None):
     """Send a one-to-one message now and record it. Raises SendBlocked / mailer.SendError /
     whatsapp.WhatsAppError. A failed attempt is still recorded (status failed) before re-raising.
     `attachment` is a stored MediaFile (WhatsApp only: an image, video, audio or document; `body` is its caption).
-    Email goes out from `mailbox_id`, else the mailbox that last wrote in this thread, else the default."""
-    if person.do_not_contact:
-        raise SendBlocked(f"{person.display_name} is marked do-not-contact.")
-    if people_svc.consent_status(session, person, channel) == "revoked":
-        raise SendBlocked(f"{person.display_name} has opted out of {channel} messages.")
+    Email goes out from `mailbox_id`, else the mailbox that last wrote in this thread, else the default.
+    Without a subject it answers the latest email of the thread, theirs or ours (a follow-up)."""
+    check_allowed(session, person, channel)
     body = (body or "").strip()
     conv = conversation or get_or_create(session, person, channel, subject=subject)
     if conv.person_id != person.id:
@@ -287,20 +315,16 @@ def send(session, person, channel, body, *, subject=None, conversation=None, use
     if channel == "email":
         if attachment is not None:
             raise SendBlocked("Files can only be attached to WhatsApp messages for now.")
-        if not person.email:
-            raise SendBlocked("This person has no email address.")
         if not body:
             raise SendBlocked("Write a message first.")
-        from app.services import is_suppressed
-        if is_suppressed(session, person.email):
-            raise SendBlocked(f"{person.email} is on the do-not-contact list.")
-        last_in = (session.query(ConversationMessage)
-                   .filter(ConversationMessage.conversation_id == conv.id, ConversationMessage.direction == "in",
-                           ConversationMessage.external_id.isnot(None))
-                   .order_by(ConversationMessage.id.desc()).first())
         subj = (subject or "").strip()
+        earlier = session.query(ConversationMessage).filter(ConversationMessage.conversation_id == conv.id,
+                                                            ConversationMessage.external_id.isnot(None))
+        if subj:
+            earlier = earlier.filter(ConversationMessage.direction == "in")
+        answers = earlier.order_by(ConversationMessage.id.desc()).first()
         if not subj:
-            base = (last_in.subject if last_in and last_in.subject else conv.subject) or ""
+            base = (answers.subject if answers and answers.subject else conv.subject) or ""
             subj = base if base.lower().startswith("re:") or not base else f"Re: {base}"
         try:
             mailbox = mailboxes.for_conversation(session, conv, mailbox_id)
@@ -312,7 +336,7 @@ def send(session, person, channel, body, *, subject=None, conversation=None, use
         msg, new_id = mailer.build_message(
             to_email=person.email, to_name=person.full_name, subject=subj, plain=plain, html_doc=html_doc,
             sender_name=s["sender_name"], reply_to=s["reply_to"] or None, from_email=mailbox.email,
-            in_reply_to=last_in.external_id if last_in else None)
+            in_reply_to=answers.external_id if answers else None)
         try:
             mailer.deliver(msg, person.email, mailbox)
         except mailer.SendError as e:

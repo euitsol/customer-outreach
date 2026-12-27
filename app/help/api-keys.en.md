@@ -10,6 +10,8 @@ You can connect Claude (Claude Desktop, Claude Code or claude.ai) to the CRM. Cl
 * "Who replied to the Ireland campaign this week, and what do they want?"
 * "Create a deal for Sprout & Co, €18k, stage Qualified, and a task to send the proposal Friday."
 * "Here is a list of 200 contacts. Tell me which are already in the CRM, then add the new ones with the tag expo." Claude checks the whole list in one go (by email, phone, name, business name or website) and adds up to 500 people per step.
+* "Email Dana this HTML proposal tomorrow at 10:00, and follow up after 3 and 7 days if there is no answer." Claude can send plain or designed HTML emails now or at a set time, and send you a test first. What is waiting is in the [Outbox](/help/outbox), where you can cancel it.
+* "Add a follow-up with this design to the Ireland campaign, 5 days after the last email." Claude can add and change campaign stages, the start time and the mailboxes ([Campaigns](/help/campaigns)).
 
 ## Creating a key
 
@@ -20,7 +22,7 @@ You can connect Claude (Claude Desktop, Claude Code or claude.ai) to the CRM. Cl
 |---|---|
 | `read` | search and view people, companies, deals, tasks, campaigns, conversations |
 | `write` | create and update people, companies, deals, tasks; log notes; merge people; enroll in campaigns |
-| `send` | email or WhatsApp people, start, pause or archive campaigns, submit WhatsApp templates for approval: things that reach real people |
+| `send` | email people now or at a set time, WhatsApp people, change a running campaign, start, pause or archive campaigns, submit WhatsApp templates for approval: things that reach real people |
 
 3. Optionally set **Expires after (days)**.
 4. **Copy the key now. It is shown only once.**

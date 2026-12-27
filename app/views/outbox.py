@@ -8,15 +8,16 @@ from sqlalchemy.orm import selectinload
 
 from app import config, mailboxes, settings as app_settings
 from app.clock import utcnow
+from app.crm import scheduled as scheduled_svc
 from app.models import (
     Campaign, CampaignStep, Company, Conversation, ConversationMessage, Enrollment, Event, Mailbox, Message,
-    Person,
+    Person, ScheduledEmail,
 )
 from app.sender import render_for
 from app.services import (
     email_consent_ok, not_suppressed, phone_not_suppressed, sendable, skip_stage, steps_of, wa_consent_ok,
 )
-from app.views.common import Page, back, db, form_ids, get_or_404, int_arg, ok, paginate, settings_now, warn
+from app.views.common import Page, actor, back, db, err, form_ids, get_or_404, int_arg, ok, paginate, settings_now, warn
 
 bp = Blueprint("outbox", __name__)
 
@@ -157,7 +158,21 @@ def _outbox_context(campaign=None):
 
 @bp.route("/outbox")
 def index():
-    return render_template("outbox.html", scoped=False, **_outbox_context())
+    return render_template("outbox.html", scoped=False, planned=scheduled_svc.for_panel(db()), **_outbox_context())
+
+
+@bp.route("/outbox/scheduled/<int:sid>/cancel", methods=["POST"])
+def cancel_scheduled(sid):
+    sess = db()
+    row = get_or_404(ScheduledEmail, sid)
+    try:
+        scheduled_svc.cancel(sess, row, actor=actor())
+    except ValueError as e:
+        err(str(e))
+    else:
+        sess.commit()
+        ok("Cancelled: this email will not be sent.")
+    return back("outbox.index")
 
 
 @bp.route("/campaigns/<int:cid>/outbox")

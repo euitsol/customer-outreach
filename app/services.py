@@ -7,11 +7,12 @@ from sqlalchemy import and_, exists, func, literal, or_
 from app.clock import utcnow
 from app.crm import audit, normalize, people as people_svc
 from app.models import (
-    Campaign, CampaignStep, ClickLink, Consent, ContactPoint, ConversationMessage, Enrollment, Event, Message,
-    Person, Suppression,
+    Campaign, CampaignStep, ClickLink, Company, Consent, ContactPoint, ConversationMessage, CustomField, Enrollment,
+    Event, Message, Person, Suppression,
 )
 
 EMAIL_RE = normalize.EMAIL_RE
+MAX_STAGES = 12
 
 
 # ------------------------------------------------------------------ suppression
@@ -468,6 +469,34 @@ def duplicate_campaign(session, campaign, new_name):
                                  wa_template=st.wa_template))
     session.flush()
     return new
+
+
+def campaign_vars(session, campaign_id):
+    """Extra merge fields available in this campaign: imported columns + person/company custom fields."""
+    keys = []
+    rows = (session.query(Enrollment.variables)
+            .filter(Enrollment.campaign_id == campaign_id, Enrollment.variables.isnot(None)).limit(500).all())
+    for (data,) in rows:
+        for k in (data or {}):
+            if k not in keys:
+                keys.append(k)
+    for (k,) in session.query(CustomField.key).filter(CustomField.entity.in_(("person", "company"))):
+        if k not in keys:
+            keys.append(k)
+    if "website" not in keys:
+        keys.append("website")
+    return keys
+
+
+def sample_enrollment(session, cid, enrollment_id=None):
+    """A real enrollment of this campaign for previews, or a made-up one."""
+    e = session.get(Enrollment, enrollment_id) if enrollment_id else None
+    if e is not None and e.campaign_id == cid:
+        return e
+    company = Company(name="Example Ltd", website="https://example.com", domain="example.com", attributes={})
+    person = Person(first_name="Alex", last_name="Sample", email="alex@example.com", phone="+353 1 000 0000",
+                    job_title="Owner", company=company, attributes={})
+    return Enrollment(campaign_id=cid, email="alex@example.com", person=person, variables=None)
 
 
 def set_campaign_status(campaign, status):

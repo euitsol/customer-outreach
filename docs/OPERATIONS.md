@@ -136,6 +136,10 @@ plan, due warm-up emails). It obeys **Pause all sending**; log lines are `warm-u
 `warm-up FAILED ...` and `warm-up: <mailbox> slowed down ...`. Seed answers are read by `reply_checker`
 (the mailbox needs IMAP).
 
+One-to-one emails with a send time (scheduled by Claude) go out from a fourth thread of the `worker` container,
+every 30 seconds. It obeys **Pause all sending**, not the send window or daily limits; log lines are
+`scheduled email <id>: sent` / `skipped` / `failed - <reason>`.
+
 WhatsApp campaigns are sent by a second loop inside the `worker` container (same send window and pause switch
 as email; its own daily cap `TWILIO_DAILY_LIMIT`; status line `wa_worker_status` in settings; log lines are the
 same `sent [campaign / stage] +353...` format). *Integrations > Recent webhook deliveries* shows failures.

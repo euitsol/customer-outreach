@@ -8,24 +8,28 @@ and returns plain JSON-able data. They raise:
 The caller commits.
 """
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import and_, exists, func, or_
 from sqlalchemy.orm import selectinload
 
-from app import importer, mailboxes, mailer, settings as app_settings
+from app import importer, mailboxes, mailer, merge, settings as app_settings
 from app.channels import whatsapp
 from app.clock import utcnow
 from app.crm import (
     activities as activities_svc, companies as companies_svc, conversations as conv_svc,
-    custom_fields as cf_svc, deals as deals_svc, normalize, people as people_svc, serialize as ser,
+    custom_fields as cf_svc, deals as deals_svc, normalize, people as people_svc, scheduled as scheduled_svc,
+    serialize as ser,
 )
 from app.models import (
     Activity, Campaign, Company, Conversation, ConversationMessage, Deal, Enrollment, Mailbox, Person, Pipeline,
-    PipelineStage, Tag, Task, person_tags,
+    PipelineStage, ScheduledEmail, Tag, Task, person_tags,
 )
 from app.queries import campaign_summaries, engagement_stats, stage_stats, status_counts
-from app.services import EnrollError, create_default_steps, enroll, set_campaign_status, steps_of
+from app.services import (
+    EnrollError, campaign_vars, create_default_steps, enroll, is_suppressed, sample_enrollment, set_campaign_status,
+    steps_of,
+)
 
 MAX_LIMIT = 200
 
@@ -56,7 +60,12 @@ def _dt(value):
         return None
     if isinstance(value, datetime):
         return value
-    v = str(value).strip().replace("Z", "")
+    v = str(value).strip()
+    try:
+        d = datetime.fromisoformat(v)
+        return d.astimezone(timezone.utc).replace(tzinfo=None) if d.tzinfo else d      # stored as naive UTC
+    except ValueError:
+        v = v.replace("Z", "")
     for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
         try:
             return datetime.strptime(v[:19], fmt)
@@ -528,7 +537,7 @@ def list_campaigns(session, include_archived=False):
     return [ser.campaign(c, summaries.get(c.id)) for c in q.order_by(Campaign.id.desc())]
 
 
-def get_campaign(session, campaign_id):
+def get_campaign(session, campaign_id, include_bodies=False):
     c = _get(session, Campaign, campaign_id, "Campaign")
     steps = steps_of(session, c.id)
     out = ser.campaign(c)
@@ -538,6 +547,13 @@ def get_campaign(session, campaign_id):
                       "delay_hours": r["step"].delay_hours, "wa_template": r["step"].wa_template, "sent": r["sent"], "failed": r["failed"],
                       "waiting": r["waiting"], "opened": r["opened"], "replied": r["replied"]}
                      for r in stage_stats(session, c, steps)]
+    if include_bodies:
+        for stage, st in zip(out["stages"], steps):
+            stage["body"] = st.body
+    out["daily_limit"], out["mailbox_ids"] = c.daily_limit, list(c.mailbox_ids or [])
+    out["start_at_local"] = _local(session, c.start_at)
+    text = " ".join(f"{st.subject or ''} {st.body or ''}" for st in steps)
+    out["unknown_merge_fields"] = merge.unknown_vars(text, set(merge.BUILTIN_VARS) | set(campaign_vars(session, c.id)))
     return out
 
 
@@ -612,7 +628,43 @@ def import_campaign(session, actor, name, csv_text, mapping=None, dry_run=False)
                 campaign_status=camp.status)
 
 
-def create_campaign(session, actor, name, channel="email", description=None, daily_limit=None, steps=None):
+def _stage_template(channel, value, position):
+    """The Twilio Content SID of a WhatsApp stage (a template name is looked up); None for an email stage."""
+    if channel != "whatsapp":
+        return None
+    sid = (value or "").strip()
+    if sid and not sid.startswith("HX"):
+        sid = resolve_template_sid(sid)
+    if not (sid and sid.startswith("HX")):
+        raise ValueError(f"Stage {position}: a WhatsApp stage needs a Twilio Content SID starting with HX.")
+    return sid
+
+
+def _stage_delay(delay_days, delay_hours):
+    try:
+        hours = int(delay_hours if delay_hours is not None else (delay_days or 0) * 24)
+    except (TypeError, ValueError):
+        raise ValueError("delay_days / delay_hours must be numbers.")
+    if hours < 0:
+        raise ValueError("The delay can't be negative.")
+    return hours
+
+
+def _set_campaign_options(session, camp, daily_limit=None, start_at=None, mailbox_ids=None):
+    """Only the options given change. start_at="now" and daily_limit=0 clear the value."""
+    if daily_limit is not None:
+        camp.daily_limit = int(daily_limit) or None
+    if start_at is not None:
+        camp.start_at = None if str(start_at).strip().lower() == "now" else _dt(start_at)
+    if mailbox_ids is not None:
+        unknown = set(mailbox_ids) - {m.id for m in mailboxes.usable(session)}
+        if unknown:
+            raise ValueError(f"Not an active mailbox: {', '.join(map(str, sorted(unknown)))} (see list_mailboxes).")
+        camp.mailbox_ids = sorted(set(mailbox_ids))
+
+
+def create_campaign(session, actor, name, channel="email", description=None, daily_limit=None, steps=None,
+                    start_at=None, mailbox_ids=None):
     """Create a draft campaign with its stages. `steps`: [{name, delay_hours | delay_days, subject, body,
     wa_template}]. A WhatsApp stage needs a Twilio Content SID (HX...) and keeps its template values in `body`."""
     from app.crm import audit
@@ -625,23 +677,93 @@ def create_campaign(session, actor, name, channel="email", description=None, dai
     if session.query(Campaign).filter(func.lower(Campaign.name) == name.lower()).first():
         raise ValueError("A campaign with that name already exists.")
     camp = Campaign(name=name, description=(description or "").strip() or None, channel=channel,
-                    daily_limit=int(daily_limit) if daily_limit else None, status="draft", is_active=False)
+                    status="draft", is_active=False)
+    _set_campaign_options(session, camp, daily_limit, start_at, mailbox_ids)
     session.add(camp)
     session.flush()
     if not steps:
         create_default_steps(session, camp)
     for i, st in enumerate(steps or [], start=1):
-        sid = (st.get("wa_template") or "").strip() or None
-        if channel == "whatsapp" and sid and not sid.startswith("HX"):
-            sid = resolve_template_sid(sid)
-        if channel == "whatsapp" and not (sid and sid.startswith("HX")):
-            raise ValueError(f"Stage {i}: a WhatsApp stage needs a Twilio Content SID starting with HX.")
-        hours = int(st.get("delay_hours") if st.get("delay_hours") is not None else (st.get("delay_days") or 0) * 24)
         session.add(CampaignStep(campaign_id=camp.id, position=i, name=(st.get("name") or f"Stage {i}")[:200],
                                  subject=(st.get("subject") or None), body=(st.get("body") or None),
-                                 delay_hours=hours, wa_template=sid if channel == "whatsapp" else None))
+                                 delay_hours=_stage_delay(st.get("delay_days"), st.get("delay_hours")),
+                                 wa_template=_stage_template(channel, st.get("wa_template"), i)))
     session.flush()
     audit.record(session, actor, "create", "campaign", camp.id, {"name": name, "channel": channel, "via": "api"})
+    return get_campaign(session, camp.id)
+
+
+def campaign_edit_scope(session, campaign_id):
+    """Changing a running campaign changes what real people receive, so it needs `send`; otherwise `write`."""
+    return "send" if _get(session, Campaign, campaign_id, "Campaign").status == "active" else "write"
+
+
+def update_campaign(session, actor, campaign_id, name=None, description=None, daily_limit=None, start_at=None,
+                    mailbox_ids=None):
+    """Change a campaign's settings; only the fields given change."""
+    from app.crm import audit
+    from app.services import recompute_campaign
+    camp = _get(session, Campaign, campaign_id, "Campaign")
+    fields = ("name", "description", "daily_limit", "start_at", "mailbox_ids")
+    before = audit.diff(camp, fields)
+    if name is not None:
+        name = name.strip()
+        if not name:
+            raise ValueError("name is required.")
+        if session.query(Campaign).filter(func.lower(Campaign.name) == name.lower(), Campaign.id != camp.id).first():
+            raise ValueError("A campaign with that name already exists.")
+        camp.name = name
+    if description is not None:
+        camp.description = description.strip() or None
+    _set_campaign_options(session, camp, daily_limit, start_at, mailbox_ids)
+    session.flush()
+    if start_at is not None:
+        recompute_campaign(session, camp)
+    audit.record(session, actor, "update", "campaign", camp.id, audit.changes(before, audit.diff(camp, fields)))
+    return get_campaign(session, camp.id)
+
+
+def save_campaign_stage(session, actor, campaign_id, stage=None, subject=None, body=None, delay_days=None,
+                        delay_hours=None, name=None, wa_template=None):
+    """Add a follow-up at the end of the sequence, or (with `stage`) change that stage. Only the fields given
+    change; people who already received the stage are not emailed again."""
+    from app.crm import audit
+    from app.models import CampaignStep
+    from app.services import MAX_STAGES, recompute_campaign
+    camp = _get(session, Campaign, campaign_id, "Campaign")
+    steps = steps_of(session, camp.id)
+    has_delay = delay_days is not None or delay_hours is not None
+    if stage is None:
+        if len(steps) >= MAX_STAGES:
+            raise ValueError(f"A campaign can have at most {MAX_STAGES} stages.")
+        if camp.channel != "whatsapp" and not (body or "").strip():
+            raise ValueError("body is required for a new stage.")
+        if steps and not has_delay:
+            raise ValueError("Give delay_days or delay_hours: the wait after the previous stage.")
+        n = len(steps) + 1
+        st = CampaignStep(campaign_id=camp.id, position=n, name="Email 1" if n == 1 else f"Follow-up {n - 1}",
+                          wa_template=_stage_template(camp.channel, wa_template, n))
+        session.add(st)
+    else:
+        st = next((x for x in steps if x.position == stage), None)
+        if st is None:
+            raise NotFound(f"Stage {stage} not found: this campaign has {len(steps)} stage(s).")
+        if wa_template is not None:
+            st.wa_template = _stage_template(camp.channel, wa_template, stage)
+    if name is not None:
+        st.name = name.strip()[:200] or f"Stage {st.position}"
+    if subject is not None:
+        st.subject = subject.strip() or None
+    if body is not None:
+        st.body = body.rstrip() or None
+    if has_delay:
+        st.delay_hours = _stage_delay(delay_days, delay_hours)
+    session.flush()
+    session.expire(camp, ["steps"])
+    if stage is None or has_delay:
+        recompute_campaign(session, camp)
+    audit.record(session, actor, "create" if stage is None else "update", "campaign_stage", st.id,
+                 {"campaign_id": camp.id, "stage": st.position})
     return get_campaign(session, camp.id)
 
 
@@ -699,10 +821,7 @@ def send_message(session, actor, person_id, channel, body=None, subject=None, co
                  template=None, template_language="en_US", template_params=None, mailbox_id=None):
     p = _get(session, Person, person_id, "Person")
     conv = _get(session, Conversation, conversation_id, "Conversation") if conversation_id else None
-    try:
-        mailbox_id = int(mailbox_id) if mailbox_id else None
-    except (TypeError, ValueError):
-        raise ValueError("mailbox_id must be the number of a mailbox (see list_mailboxes).")
+    mailbox_id = _mailbox_id(mailbox_id)
     try:
         m = conv_svc.send(session, p, channel, body, subject=subject, conversation=conv, actor=actor,
                           template=template, template_language=template_language,
@@ -714,6 +833,93 @@ def send_message(session, actor, person_id, channel, body=None, subject=None, co
         session.commit()                      # keep the failed attempt in the thread
         raise ValueError(f"Delivery failed: {e}")
     return {"sent": True, "conversation_id": m.conversation_id, "message": ser.conversation_message(m)}
+
+
+# ---------------------------------------------------------------------- emails with a send time, test emails
+
+def _local(session, dt):
+    """A UTC time in the CRM's timezone, to read back to the user."""
+    if dt is None:
+        return None
+    s = app_settings.load(session)
+    return f"{app_settings.to_local(dt, s):%a %d %b %Y, %H:%M} ({s['timezone']})"
+
+
+def _mailbox_id(value):
+    try:
+        return int(value) if value else None
+    except (TypeError, ValueError):
+        raise ValueError("mailbox_id must be the number of a mailbox (see list_mailboxes).")
+
+
+def _scheduled_view(session, r, include_body=False):
+    out = {"id": r.id, "person": {"id": r.person.id, "name": r.person.display_name, "email": r.person.email},
+           "subject": r.subject or "(reply in the current thread)", "status": r.status,
+           "send_at": r.send_at.isoformat(), "send_at_local": _local(session, r.send_at),
+           "only_if_no_reply": r.only_if_no_reply, "mailbox_id": r.mailbox_id, "designed_html": mailer.is_html(r.body),
+           "sent_at": r.sent_at.isoformat() if r.sent_at else None, "error": r.error, "created_by": r.created_by}
+    out["body" if include_body else "preview"] = r.body if include_body else mailer.readable(r.body)[:200]
+    return out
+
+
+def schedule_email(session, actor, person_id, send_at, body, only_if_no_reply, subject=None, mailbox_id=None):
+    p = _get(session, Person, person_id, "Person")
+    row = scheduled_svc.create(session, p, body=body, send_at=_dt(send_at), only_if_no_reply=only_if_no_reply,
+                               subject=subject, mailbox_id=_mailbox_id(mailbox_id), actor=actor)
+    return _scheduled_view(session, row)
+
+
+def list_scheduled_emails(session, status="scheduled", person_id=None, include_body=False, limit=50):
+    q = scheduled_svc.query(session, status, person_id)
+    return {"total": q.count(), "now": utcnow().isoformat(timespec="minutes"),
+            "emails": [_scheduled_view(session, r, include_body) for r in q.limit(_limit(limit))]}
+
+
+def update_scheduled_email(session, actor, scheduled_id, send_at=None, subject=None, body=None, only_if_no_reply=None,
+                           mailbox_id=None):
+    row = _get(session, ScheduledEmail, scheduled_id, "Scheduled email")
+    scheduled_svc.update(session, row, send_at=_dt(send_at), subject=subject, body=body,
+                         only_if_no_reply=only_if_no_reply, mailbox_id=_mailbox_id(mailbox_id), actor=actor)
+    return _scheduled_view(session, row)
+
+
+def cancel_scheduled_email(session, actor, scheduled_id):
+    row = _get(session, ScheduledEmail, scheduled_id, "Scheduled email")
+    return _scheduled_view(session, scheduled_svc.cancel(session, row, actor=actor))
+
+
+def send_test_email(session, actor, to_email, campaign_id=None, stage=1, subject=None, body=None, mailbox_id=None):
+    """Email a campaign stage, or a one-to-one text, to an address of the user's own to check how it looks."""
+    from app import sender
+    from app.crm import audit
+    to = normalize.email(to_email)
+    if not to:
+        raise ValueError(f"'{to_email}' is not an email address.")
+    if is_suppressed(session, to):
+        raise ValueError(f"{to} is on the do-not-contact list.")
+    s = app_settings.load(session)
+    try:
+        if campaign_id:
+            camp = _get(session, Campaign, campaign_id, "Campaign")
+            if camp.channel == "whatsapp":
+                raise ValueError("This is a WhatsApp campaign: test emails are for email campaigns.")
+            steps = steps_of(session, camp.id)
+            step = next((x for x in steps if x.position == stage), None)
+            if step is None or not (step.body or "").strip():
+                raise ValueError(f"Stage {stage} has no text yet.")
+            first = session.query(Enrollment.id).filter_by(campaign_id=camp.id).order_by(Enrollment.id).first()
+            sample = sample_enrollment(session, camp.id, first[0] if first else None)
+            sender.send_test(session, step, steps, camp, sample, to, s)
+            filled_with = sample.person.display_name
+        else:
+            if not (subject or "").strip() or not (body or "").strip():
+                raise ValueError("Give campaign_id (and stage), or a subject and a body.")
+            conv_svc.send_test(session, to, subject.strip(), body, settings=s, mailbox_id=_mailbox_id(mailbox_id))
+            filled_with = None
+    except mailer.SendError as e:
+        raise ValueError(f"Delivery failed: {e}")
+    audit.record(session, actor, "send_test", "campaign" if campaign_id else "email", campaign_id, {"to": to})
+    return {"sent": True, "to": to, "merge_fields_filled_with": filled_with}
 
 
 # ---------------------------------------------------------------------- WhatsApp templates (Twilio)
@@ -925,6 +1131,7 @@ def overview(session):
     now = utcnow()
     summary = deals_svc.summary(session)
     return {
+        "now": now.isoformat(timespec="minutes"), "now_local": _local(session, now),
         "people": session.query(func.count(Person.id)).scalar() or 0,
         "companies": session.query(func.count(Company.id)).scalar() or 0,
         "open_deals": {"count": summary["open"][0], "value": float(summary["open"][1]),

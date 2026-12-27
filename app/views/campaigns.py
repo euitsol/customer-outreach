@@ -7,47 +7,19 @@ from app.crm import audit
 from app.channels import whatsapp
 from app.mailer import SendError
 from app.models import (
-    Campaign, CampaignStep, Company, CustomField, Enrollment, Mailbox, Message, Person, Template,
+    Campaign, CampaignStep, Enrollment, Mailbox, Message, Template,
 )
 from app.queries import campaign_summaries, daily_activity, engagement_stats, stage_stats, status_counts
 from app.sender import render_for, send_test, send_whatsapp_test
 from app.services import (
-    cancel_queued, create_default_steps, delete_campaign, duplicate_campaign, queue_next,
-    recompute_campaign, renumber_steps, retry_failed, set_campaign_status, steps_of,
+    MAX_STAGES, campaign_vars, cancel_queued, create_default_steps, delete_campaign, duplicate_campaign, queue_next,
+    recompute_campaign, renumber_steps, retry_failed, sample_enrollment, set_campaign_status, steps_of,
 )
 from app.views.common import actor, back, db, err, form_bool, get_or_404, int_arg, ok, settings_now, warn
 
 bp = Blueprint("campaigns", __name__)
 
 STATUS_ORDER = ["active", "paused", "draft", "archived"]
-
-
-def campaign_vars(session, campaign_id):
-    """Extra merge fields available in this campaign: imported columns + person/company custom fields."""
-    keys = []
-    rows = (session.query(Enrollment.variables)
-            .filter(Enrollment.campaign_id == campaign_id, Enrollment.variables.isnot(None)).limit(500).all())
-    for (data,) in rows:
-        for k in (data or {}):
-            if k not in keys:
-                keys.append(k)
-    for (k,) in session.query(CustomField.key).filter(CustomField.entity.in_(("person", "company"))):
-        if k not in keys:
-            keys.append(k)
-    if "website" not in keys:
-        keys.append("website")
-    return keys
-
-
-def sample_enrollment(session, cid, enrollment_id=None):
-    """A real enrollment of this campaign for previews, or a made-up one."""
-    e = session.get(Enrollment, enrollment_id) if enrollment_id else None
-    if e is not None and e.campaign_id == cid:
-        return e
-    company = Company(name="Example Ltd", website="https://example.com", domain="example.com", attributes={})
-    person = Person(first_name="Alex", last_name="Sample", email="alex@example.com", phone="+353 1 000 0000",
-                    job_title="Owner", company=company, attributes={})
-    return Enrollment(campaign_id=cid, email="alex@example.com", person=person, variables=None)
 
 
 def _form_int(name, minimum=0):
@@ -301,8 +273,8 @@ def step_add(cid):
     sess = db()
     c = get_or_404(Campaign, cid)
     steps = steps_of(sess, cid)
-    if len(steps) >= 12:
-        err("A campaign can have at most 12 stages.")
+    if len(steps) >= MAX_STAGES:
+        err(f"A campaign can have at most {MAX_STAGES} stages.")
         return redirect(url_for("campaigns.sequence", cid=cid))
     n = len(steps) + 1
     tpl = sess.get(Template, int_arg("template_id", None, request.form)) if request.form.get("template_id") else None
