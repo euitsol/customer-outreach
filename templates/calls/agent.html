@@ -3,7 +3,9 @@
 {% block title %}AI agent{% endblock %}
 {% macro planned_row(p) %}<tr>
           <td class="check">{% if p.status in ('waiting', 'planned') %}<input type="checkbox" class="plan-check" name="ids" value="{{ p.id }}" form="plan-bulk" aria-label="Tick {{ p.person.display_name if p.person else p.own_phone }}" data-waiting="{{ 1 if p.status == 'waiting' else 0 }}">{% endif %}</td>
-          <td>{% if p.person %}<a class="primary" href="{{ url_for('people.detail', person_id=p.person_id) }}">{{ p.person.display_name }}</a>{% else %}<span class="primary">Your phone {{ p.own_phone }}</span>{% endif %}<div class="sub">{{ p.script.name }}</div></td>
+          <td>{% if p.person %}<a class="primary" href="{{ url_for('people.detail', person_id=p.person_id) }}">{{ p.person.display_name }}</a>{% else %}<span class="primary">Your phone {{ p.own_phone }}</span>{% endif %}{% if p.status in ('waiting', 'planned') and scripts|length > 1 %}<form method="post" action="{{ url_for('call_agent.change_script', row_id=p.id) }}" class="mt1">{{ csrf_field() }}
+            <select name="script_id" aria-label="Script for this call" onchange="this.form.submit()" style="width:auto;max-width:230px;font-size:12.5px;padding:2px 6px">{% for s in scripts %}<option value="{{ s.id }}" {{ 'selected' if s.id == p.script_id }}>{{ s.name }}</option>{% endfor %}</select></form>
+          {% else %}<div class="sub">{{ p.script.name }}</div>{% endif %}{% if p.attempt > 1 %}<div class="sub">Try {{ p.attempt }}</div>{% endif %}</td>
           <td class="nowrap small">{{ p.call_at|dt }}{% set t = there(p) %}{% if t and t.time %}<div class="sub">{{ t.time }} there{% if t.place %}, {{ t.place }}{% endif %}</div>{% endif %}
             {% if p.status in ('waiting', 'planned') %}{% set f = time_field(p) %}<details class="mt1 change-time"><summary>Change time</summary>
               <form method="post" action="{{ url_for('call_agent.change_time', row_id=p.id) }}" class="stack mt1">{{ csrf_field() }}
@@ -76,16 +78,23 @@
         <select name="how" aria-label="How they agreed">{% for k, label in said_yes.items() %}<option value="{{ k }}">said yes {{ label }}</option>{% endfor %}</select>
         <button class="btn btn-sm" name="action" value="agreed" data-el="plan-yes" data-confirm="Did every ticked person say yes to a call by your AI assistant? This is saved as their permission, with your name. Calls whose time has passed go out as soon as possible, one after the other.">They all said yes</button>
         <span class="sep"></span>
+        {% if scripts|length > 1 %}<select name="script_id" aria-label="Script for the ticked calls">{% for s in scripts %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select>
+        <button class="btn btn-sm" name="action" value="script">Use this script</button>
+        <span class="sep"></span>{% endif %}
         <button class="btn btn-sm btn-danger" name="action" value="remove" data-confirm="Take the ticked calls off the list?">Remove</button>
         <a href="#" data-el="plan-clear">Clear</a>
       </form>
       <div id="planned-list">
-      {% if upcoming %}<div class="row small mt2" style="padding:0 16px">{% set waiting_n = upcoming|selectattr('status', 'equalto', 'waiting')|list|length %}
+      {% if upcoming %}<div class="row small mt2" style="padding:0 16px">{% set waiting_n = waiting_total %}
         {% if waiting_n %}<span class="pill nodot warn">{{ waiting_n }} waiting for their yes</span>{% endif %}
-        {% if upcoming|length - waiting_n %}<span class="pill nodot info">{{ upcoming|length - waiting_n }} planned</span>{% endif %}</div>
+        {% if upcoming_total - waiting_n %}<span class="pill nodot info">{{ upcoming_total - waiting_n }} planned</span>{% endif %}</div>
       <div class="table-wrap mt1"><table class="tbl"><thead><tr><th class="check"><input type="checkbox" class="plan-check-all" aria-label="Tick all"></th><th>Whom</th><th>When</th><th>State</th><th></th></tr></thead><tbody>
         {% for p in upcoming %}{{ planned_row(p) }}{% endfor %}
       </tbody></table></div>
+      {% if plan_pages > 1 %}<div class="row small" style="padding:8px 16px;justify-content:space-between"><span class="muted">{{ (plan_page - 1) * 25 + 1 }}–{{ (plan_page - 1) * 25 + upcoming|length }} of {{ upcoming_total }}</span>
+        <span class="row">{% if plan_page > 1 %}<a class="btn btn-sm" href="{{ url_for('call_agent.index', plan_page=plan_page - 1, result=result) }}#planned">Previous</a>{% endif %}
+          <span class="muted">Page {{ plan_page }} of {{ plan_pages }}</span>
+          {% if plan_page < plan_pages %}<a class="btn btn-sm" href="{{ url_for('call_agent.index', plan_page=plan_page + 1, result=result) }}#planned">Next</a>{% endif %}</span></div>{% endif %}
       {% elif planned %}<p class="small muted" style="padding:12px 16px 0">Nothing planned right now.</p>{% endif %}
       {% if done %}<details class="fold" style="padding:8px 16px 14px"><summary>Done in the last 7 days ({{ done|length }})</summary>
         <div class="table-wrap mt1"><table class="tbl"><thead><tr><th class="check"></th><th>Whom</th><th>When</th><th>State</th><th></th></tr></thead><tbody>
@@ -99,6 +108,8 @@
       <div class="row"><label class="field"><span class="lbl">From</span><input type="time" name="start" value="{{ hours.start }}" required></label>
         <label class="field"><span class="lbl">Until</span><input type="time" name="end" value="{{ hours.end }}" required></label>
         <label class="field"><span class="lbl">Calls per day (at most)</span><input type="number" name="per_day" min="1" max="1000" value="{{ hours.per_day }}" required style="max-width:9em"></label></div>
+      <div class="row"><label class="field"><span class="lbl">Answering machine or no answer: call again after (days, 0 = never)</span><input type="number" name="retry_days" min="0" max="30" value="{{ retry.days }}" required style="max-width:9em"></label>
+        <label class="field"><span class="lbl">At most this many more times</span><input type="number" name="retry_times" min="0" max="5" value="{{ retry.times }}" required style="max-width:9em"></label></div>
       <label class="check"><input type="checkbox" name="record" value="1" {{ 'checked' if record_calls }}><span>Record calls to customers too. The agent says so in its first sentence ("this call is recorded"). Calls to your own phones are always recorded, without that sentence. Play them on the conversation's page; they are deleted after {{ keep_days }} days.</span></label>
       <div class="row"><button class="btn btn-primary btn-sm">Save</button><span class="small muted">Planned calls outside these hours wait for the next open time. Your own phones can be called at any time.</span></div>
     </form>

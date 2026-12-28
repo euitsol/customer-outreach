@@ -73,7 +73,9 @@ Under **Live** at the top of the page you see every AI call while it happens: wh
 
 ## Plan calls to several people
 
-The list shows what is still to come, with how many wait for a yes. Calls made in the last 7 days are under **Done**, folded away. Tick several calls (or the box at the top for all) and press **They all said yes** (choose how they said it first) or **Remove** to do them in one go. **Past conversations** has tabs by result (spoke with someone, answering machine, no answer, they hung up).
+The list shows what is still to come, with how many wait for a yes. Calls made in the last 7 days are under **Done**, folded away. Each call shows its script; pick another one from the list under the name to change it (ticked calls: **Use this script**). Long lists have pages.
+
+**Answering machine or no answer**: the call is tried again by itself after 3 days, at most 2 more times. Change both under **Calling hours** (0 days: never). The new call shows on the list as *Try 2*, *Try 3*; remove it like any other. Tick several calls (or the box at the top for all) and press **They all said yes** (choose how they said it first) or **Remove** to do them in one go. **Past conversations** has tabs by result (spoke with someone, answering machine, no answer, they hung up).
 
 1. Under **Planned calls**, choose the **script** and, if you like, a **time**. Without a time the first call starts in a moment.
 2. Type a name, pick the person, and repeat for everyone you want to call. People who have not agreed to an AI call yet can be picked too: they wait on the list.

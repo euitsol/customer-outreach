@@ -18,7 +18,7 @@ from app import settings as app_settings
 from app.clock import utcnow
 from app.crm import agent_phone, audit, call_agent, calls, claude_calls, normalize
 from app.crm import people as people_svc
-from app.models import Consent, Person, PlannedCall
+from app.models import AgentCall, Consent, Person, PlannedCall
 
 STATUSES = ("waiting", "planned", "calling", "called", "skipped", "failed", "cancelled")
 OPEN = ("waiting", "planned", "calling")
@@ -27,6 +27,7 @@ MAX_AHEAD = timedelta(days=90)
 WEBSITE_WAIT = timedelta(minutes=4)      # then the call is made without the report
 GIVE_UP_DAYS = 3                         # still not possible (weekend, limit): don't surprise them much later
 STUCK_AFTER = timedelta(minutes=5)
+RETRY_OUTCOMES = ("voicemail", "no_answer")      # nobody to talk to: try again (settings ai_retry_days / ai_retry_times)
 SAID_YES = {"whatsapp": "on WhatsApp", "email": "by email", "phone": "on the phone", "in_person": "in person"}
 
 
@@ -109,19 +110,87 @@ def agreed(session, row, how, actor=None, now=None):
     return row
 
 
-def bulk(session, rows, action, how=None, actor=None, now=None):
+def retries(session):
+    """{days, times}: when and how often a call that reached nobody is tried again (set on the AI agent page)."""
+    s = app_settings.load(session)
+    return {"days": max(0, s["ai_retry_days"] or 0), "times": max(0, s["ai_retry_times"] or 0)}
+
+
+def save_retries(session, days, times, actor=None):
+    """No commit."""
+    try:
+        days, times = int(str(days).strip()), int(str(times).strip())
+    except ValueError:
+        raise ValueError("Write the days and the number of tries as numbers.") from None
+    if not (0 <= days <= 30 and 0 <= times <= 5):
+        raise ValueError("Call again after 0 to 30 days (0: never), at most 5 more times.")
+    values = {"ai_retry_days": days, "ai_retry_times": times}
+    app_settings.save_many(session, values)
+    audit.record(session, actor, "update", "settings", "ai_call_retries", values)
+
+
+def follow_up(session, now=None):
+    """Plan the next try for calls that reached an answering machine or nobody. Once per call; not for rehearsals,
+    not when another call to them is already on the list. No commit. Returns the new rows."""
+    now = now or utcnow()
+    rule = retries(session)
+    done = (session.query(PlannedCall).join(AgentCall, AgentCall.id == PlannedCall.agent_call_id)
+            .filter(PlannedCall.status == "called", PlannedCall.followed_up == False,  # noqa: E712
+                    AgentCall.turn == "over", AgentCall.status.notin_(("waiting", "live"))).all())   # outcome is known
+    made = []
+    for row in done:
+        again = (rule["days"] and row.person_id and row.agent_call.outcome in RETRY_OUTCOMES
+                 and row.attempt <= rule["times"])
+        if again and session.query(PlannedCall).filter(PlannedCall.person_id == row.person_id,
+                                                       PlannedCall.status.in_(OPEN)).count():
+            again = False                               # somebody planned the next call already
+        if not _change(session, row, {"followed_up": True}, was="called"):
+            continue
+        if not again:
+            continue
+        was = call_agent.OUTCOMES.get(row.agent_call.outcome, row.agent_call.outcome).lower()
+        when = max(row.call_at, row.agent_call.created_at) + timedelta(days=rule["days"])
+        new = PlannedCall(script_id=row.script_id, person_id=row.person_id, company_id=row.company_id, call_at=when,
+                          status="planned", attempt=row.attempt + 1, created_by="call again",
+                          note=f"Try {row.attempt + 1}: {was} on {row.agent_call.created_at:%d %b}.")
+        session.add(new)
+        made.append(new)
+    session.flush()
+    for new in made:
+        audit.record(session, None, "create", "planned_call", new.id, {"person_id": new.person_id, "retry": new.attempt})
+    return made
+
+
+def change_script(session, row, script, actor=None):
+    """Another script for a call that has not started. No commit."""
+    if script is None:
+        raise ValueError("Choose a script.")
+    if row.script_id == script.id:
+        return row
+    before = row.script_id
+    if not any(_change(session, row, {"script_id": script.id}, was=s) for s in ("waiting", "planned")):
+        raise ValueError(f"The script can't be changed any more: this call is {row.status}.")
+    audit.record(session, actor, "update", "planned_call", row.id, {"script_from": before, "script_to": script.id})
+    return row
+
+
+def bulk(session, rows, action, how=None, actor=None, now=None, script=None):
     """'agreed' or 'remove' for several calls on the list. Calls that are past that step are left alone. Returns
     (done, left). No commit."""
-    if action not in ("agreed", "remove"):
+    if action not in ("agreed", "remove", "script"):
         raise ValueError("Choose what to do with the ticked calls.")
     if action == "agreed" and how not in SAID_YES:
         raise ValueError("Say how they agreed.")
+    if action == "script" and script is None:
+        raise ValueError("Choose a script.")
     done = left = 0
     for row in rows:
         session.refresh(row)                            # one yes moves a person's other calls on too
         try:
             if action == "agreed":
                 agreed(session, row, how, actor, now)
+            elif action == "script":
+                change_script(session, row, script, actor)
             else:
                 cancel(session, row, actor)
             done += 1
@@ -249,6 +318,7 @@ def run_due(session, now=None):
         {"status": "failed", "note": "Interrupted while calling: look at the call log before you call again."},
         synchronize_session=False)
     _release(session, now)
+    follow_up(session, now)
     session.commit()
     if app_settings.load(session)["sending_paused"] or claude_calls.busy(session, now):
         return None

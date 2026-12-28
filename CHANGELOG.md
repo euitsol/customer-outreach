@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- AI calls that reach an answering machine or nobody are tried again after 3 days, at most twice more (both set under
+  *Calling hours*). Migration v0013 (`planned_calls.attempt`, `followed_up`).
+- Planned calls: change the script of one call or of the ticked ones; the list has pages.
 - Planned AI calls: tick several and press *They all said yes* or *Remove*.
 - AI phone calls: the agent waits for their hello, hangs up on answering machines at once without a word, and no longer
   says the report "has been sent" during the call.

@@ -14,6 +14,8 @@ from app.views.common import actor, current_user, db, err, form_ids, get_or_404,
 
 bp = Blueprint("call_agent", __name__)
 
+PLAN_PER_PAGE = 25
+
 # Past conversations by what happened: (key, label, outcomes)
 RESULTS = [("talked", "Spoke with someone", ("interested", "callback", "not_interested", "wrong_person", "do_not_call", "other",
                                              "time_limit", "hung_up")),
@@ -39,9 +41,14 @@ def index():
         result = None
     planned = planned_calls.for_panel(sess)
     upcoming = [p for p in planned if p.status in planned_calls.OPEN]
+    plan_page = max(1, int_arg("plan_page", 1))
+    plan_pages = max(1, -(-len(upcoming) // PLAN_PER_PAGE))
+    plan_page = min(plan_page, plan_pages)
     return render_template("calls/agent.html", scripts=sess.query(CallScript).order_by(CallScript.name).all(),
                            page=paginate(tests, 25), results=results, result=result, all_count=sum(counts.values()),
-                           upcoming=upcoming, done=[p for p in planned if p not in upcoming], ready=call_agent.configured(), outcomes=call_agent.OUTCOMES,
+                           upcoming=upcoming[(plan_page - 1) * PLAN_PER_PAGE:plan_page * PLAN_PER_PAGE], upcoming_total=len(upcoming),
+                           waiting_total=sum(p.status == "waiting" for p in upcoming), plan_page=plan_page, plan_pages=plan_pages,
+                           done=[p for p in planned if p not in upcoming], retry=planned_calls.retries(sess), ready=call_agent.configured(), outcomes=call_agent.OUTCOMES,
                            model=config.GEMINI_LIVE_MODEL, script_id=int_arg("script_id"),
                            ws_url=config.CALL_AGENT_WS_URL, ws_port=config.CALL_AGENT_PORT,
                            voice_ready=voice.configured(), own_phones=claude_calls.own_phones(sess), hours=hours, days=claude_calls.DAYS,
@@ -257,14 +264,16 @@ def bulk_plan():
         return redirect(url_for("call_agent.index") + "#planned")
     action = form.get("action")
     try:
-        done, left = planned_calls.bulk(sess, rows, action, form.get("how"), actor())
+        script = sess.get(CallScript, int_arg("script_id", 0, form)) if action == "script" else None
+        done, left = planned_calls.bulk(sess, rows, action, form.get("how"), actor(), script=script)
         sess.commit()
     except ValueError as e:
         sess.rollback()
         err(str(e))
         return redirect(url_for("call_agent.index") + "#planned")
     what = {"agreed": f"Saved: {done} said yes. The AI calls them within your calling hours, on their clock.",
-            "remove": f"Taken {done} off the list."}[action]
+            "remove": f"Taken {done} off the list.",
+            "script": f"{done} will use the script {script.name if script else ''}."}[action]
     ok(what + (f" {left} could not be changed any more (already called, planned or removed)." if left else ""))
     return redirect(url_for("call_agent.index") + "#planned")
 
@@ -280,6 +289,21 @@ def change_time(row_id):
         planned_calls.reschedule(sess, row, when, actor())
         sess.commit()
         ok("Time changed." + (" The call still waits for their yes." if row.status == "waiting" else ""))
+    except ValueError as e:
+        sess.rollback()
+        err(str(e))
+    return redirect(url_for("call_agent.index") + "#planned")
+
+
+@bp.route("/calls/agent/plan/<int:row_id>/script", methods=["POST"])
+def change_script(row_id):
+    """Another script for one call on the list."""
+    sess = db()
+    row = get_or_404(PlannedCall, row_id)
+    try:
+        planned_calls.change_script(sess, row, sess.get(CallScript, int_arg("script_id", 0, request.form)), actor())
+        sess.commit()
+        ok(f"The call will use the script {row.script.name}.")
     except ValueError as e:
         sess.rollback()
         err(str(e))
@@ -306,6 +330,8 @@ def save_hours():
     try:
         claude_calls.save_hours(sess, form.getlist("days"), form.get("start"), form.get("end"), actor(),
                                 record=form.get("record") == "1", per_day=form.get("per_day"))
+        if "retry_days" in form:
+            planned_calls.save_retries(sess, form.get("retry_days"), form.get("retry_times"), actor())
         sess.commit()
         ok(f"Saved. The AI calls people {claude_calls.hours(sess)['text']}, on their clock.")
     except ValueError as e:

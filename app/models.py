@@ -701,6 +701,8 @@ class PlannedCall(Base):
     status = Column(String(15), nullable=False, default="planned")    # waiting (for their yes)|planned|calling|called|skipped|failed|cancelled
     note = Column(Text)                                               # what it waits for, or why it was not made
     agent_call_id = Column(Integer, ForeignKey("agent_calls.id", ondelete="SET NULL"))
+    attempt = Column(Integer, nullable=False, default=1)              # 2, 3...: tried again after a machine or no answer
+    followed_up = Column(Boolean, nullable=False, default=False)      # the next try was planned (or not wanted)
     created_by = Column(String(200))
     created_at = _created()
     updated_at = _updated()

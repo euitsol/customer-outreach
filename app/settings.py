@@ -41,6 +41,8 @@ DEFAULTS = {
     "ai_call_days": "0,1,2,3,4",      # weekdays, Monday = 0
     "ai_call_start": "09:00",
     "ai_call_end": "18:00",
+    "ai_retry_days": 3,               # answering machine / no answer: call again after this many days (0: never)
+    "ai_retry_times": 2,              # ... at most this many times more
     "ai_calls_per_day": None,         # AI phone calls in 24 hours (agent + Claude); None: CLAUDE_CALLS_PER_DAY
     "ai_call_record": False,          # Twilio records the AI agent's phone calls; the agent says so first
     # ---- website checks (Websites page)
@@ -68,7 +70,7 @@ DEFAULTS = {
     "brake_step_days": 3,             # how many days of growth one slow-down takes back
 }
 
-INT_KEYS = {"ai_calls_per_day", "voice_ring_seconds", "min_delay", "max_delay", "daily_limit", "poll_interval", "lookup_daily_limit", "retry_max", "retry_backoff",
+INT_KEYS = {"ai_retry_days", "ai_retry_times", "ai_calls_per_day", "voice_ring_seconds", "min_delay", "max_delay", "daily_limit", "poll_interval", "lookup_daily_limit", "retry_max", "retry_backoff",
             "warmup_min_per_day", "warmup_max_per_day", "warmup_reply_pct", "warmup_max_thread", "warmup_multi_pct",
             "warmup_max_recipients", "ramp_start_limit",
             "ramp_increase", "ramp_target", "brake_bounce_pct", "brake_unsub_pct", "brake_min_sent", "brake_step_days",

@@ -151,6 +151,10 @@ after their hello (`HELLO_*`), unless it already answered by itself. A recorded 
 `MACHINE_WINDOW` seconds, before the agent said `MACHINE_WORDS` words, ends the call at once as `voicemail` (`MACHINE`).
 Tool answers during a call (`call_agent._ANSWERS`) say what will happen afterwards, never that it was done.
 
+**Trying again** (`planned_calls.follow_up`, run by the worker with `run_due`): a planned call that ended as `voicemail` or
+`no_answer` gets a new planned call `ai_retry_days` later (same script, `attempt` + 1), at most `ai_retry_times` more;
+`followed_up` marks that it was decided once. Not when another call to that person is already on the list.
+
 **Recording** (`voice_agent.phone.Recorder`): the caller service keeps both sides of a phone call as Twilio plays them
 (their sound sets the clock, ours is placed where it starts, an interruption drops what was not played) and writes one
 8 kHz WAV to `RECORDINGS_DIR/<agent_calls id>.wav` (volume `recordings`, shared with web) when the call ends; files older

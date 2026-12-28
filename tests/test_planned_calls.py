@@ -10,7 +10,7 @@ from app.crm import agent_phone, call_agent, call_email, claude_calls, planned_c
 from app.crm import people as people_svc
 from app.crm.sitechecks import KIND_KEYS
 from app.db import SessionLocal
-from app.models import AgentCall, Company, PlannedCall, ScheduledEmail, Setting, SiteCheck, Task
+from app.models import AgentCall, CallScript, Company, PlannedCall, ScheduledEmail, Setting, SiteCheck, Task
 from app.voice_agent import gemini
 from app.web import app
 from tests.test_agent_phone import key  # noqa: F401
@@ -532,4 +532,66 @@ def test_bulk_yes_and_remove(db, script):  # noqa: F811
     assert planned_calls.bulk(db, rows, "agreed", "phone", now=later) == (1, 2)       # two had said yes already
     assert planned_calls.bulk(db, rows, "remove") == (3, 0) and {r.status for r in rows} == {"cancelled"}
     assert planned_calls.bulk(db, rows, "remove") == (0, 3)
+    db.commit()
+
+
+def _reached_nobody(db, row, outcome):
+    """The worker placed `row` and the call ended with `outcome`."""
+    call = AgentCall(script_id=row.script_id, ticket_hash="x", brief="b", voice="Kore", language="en-GB", max_minutes=5,
+                     status="completed", outcome=outcome, turn="over", transcript=[], actions=[])
+    db.add(call)
+    db.flush()
+    row.status, row.agent_call_id = "called", call.id
+    db.commit()
+
+
+def test_answering_machines_are_called_again(db, script):  # noqa: F811
+    first = planned_calls.create(db, script, [customer(db, "Machine", "+353871234511")],
+                                 call_at=utcnow() + timedelta(minutes=1))[0]
+    db.commit()
+    _reached_nobody(db, first, "voicemail")
+    again, = planned_calls.follow_up(db)
+    db.commit()
+    assert (again.status, again.attempt, again.script_id) == ("planned", 2, first.script_id)
+    assert again.call_at - first.call_at == timedelta(days=3) and "answering machine" in again.note
+    assert planned_calls.follow_up(db) == []                                              # once per call
+    _reached_nobody(db, again, "no_answer")
+    third, = planned_calls.follow_up(db)
+    db.commit()
+    _reached_nobody(db, third, "voicemail")
+    assert planned_calls.follow_up(db) == [] and third.attempt == 3                        # two more tries, then stop
+
+
+def test_no_retry_after_a_conversation_or_when_switched_off(db, script):  # noqa: F811
+    talked, other = (planned_calls.create(db, script, [customer(db, n, f"+35387123452{i}")], call_at=utcnow() + timedelta(minutes=1))[0]
+                     for i, n in enumerate(("Talked", "Off")))
+    db.commit()
+    _reached_nobody(db, talked, "not_interested")
+    planned_calls.save_retries(db, 0, 2)
+    _reached_nobody(db, other, "voicemail")
+    try:
+        assert planned_calls.follow_up(db) == [] and talked.followed_up and other.followed_up
+        with pytest.raises(ValueError, match="0 to 30 days"):
+            planned_calls.save_retries(db, 40, 2)
+    finally:
+        db.rollback()
+        planned_calls.save_retries(db, 3, 2)
+        db.commit()
+
+
+def test_another_script_for_planned_calls(db, script):  # noqa: F811
+    other = CallScript(name="Follow-up", caller_company="E", goal="g", opening="o", voice="Kore", language="en-GB", max_minutes=3)
+    db.add(other)
+    db.flush()
+    a, b = planned_calls.create(db, script, [customer(db, "Scr1", "+353871234531"), customer(db, "Scr2", "+353871234532")],
+                                call_at=utcnow() + timedelta(minutes=1))
+    db.commit()
+    planned_calls.change_script(db, a, other)
+    assert a.script_id == other.id
+    assert planned_calls.bulk(db, [a, b], "script", script=other) == (2, 0) and b.script_id == other.id
+    with pytest.raises(ValueError, match="Choose a script"):
+        planned_calls.bulk(db, [a], "script")
+    planned_calls.cancel(db, a)
+    with pytest.raises(ValueError, match="can't be changed"):
+        planned_calls.change_script(db, a, script)
     db.commit()

@@ -21,12 +21,12 @@ from app.clock import utcnow
 from app.migrations import (
     ops, v0001_baseline, v0002_crm, v0003_mailboxes, v0004_whatsapp_campaigns, v0005_warmup, v0006_calls,
     v0007_media, v0008_site_checks, v0009_scheduled_emails, v0010_call_agent,
-    v0011_claude_calls, v0012_planned_calls,
+    v0011_claude_calls, v0012_planned_calls, v0013_call_retries,
 )
 
 MIGRATIONS = [v0001_baseline, v0002_crm, v0003_mailboxes, v0004_whatsapp_campaigns, v0005_warmup, v0006_calls, v0007_media,
               v0008_site_checks, v0009_scheduled_emails, v0010_call_agent, v0011_claude_calls,
-              v0012_planned_calls]
+              v0012_planned_calls, v0013_call_retries]
 LOCK_ID = 727301
 
 
