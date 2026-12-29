@@ -180,14 +180,6 @@ def _last_time(session, person):
     return last and f"{last.created_at:%d %B %Y}: {_one_line(last.summary, 500)}"
 
 
-RECORDED = call_prompts.RECORDED
-
-
-def recorded(row):
-    """Was the person told that this call is recorded (and did Twilio record it)?"""
-    return RECORDED in (row.brief or "")
-
-
 def _brief_values(session, script, person, company, facts):
     """What we know, for the {words} in the prompts (`call_prompts.BRIEF_FIELDS`)."""
     who = contact(session, person, company)
@@ -213,7 +205,6 @@ def build_brief(session, script, company=None, claude=False, person=None, phone=
         return call_prompts.fill(own, key, **values, **more)
 
     rules = fill("rules", stop=fill("claude_stop" if claude else "stop"), recording=fill("recording") if record else "")
-    record = record and RECORDED in rules                 # not told, not recorded (`recorded`)
     known = [key for key, wanted in (
         ("known_person", values["person"]), ("known_business", values["business"]),
         ("known_email" if values["email"] else "known_no_email", True), ("known_phone", True),

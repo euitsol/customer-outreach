@@ -72,11 +72,11 @@ def hang_up(session, row):
 # ---------------------------------------------------------------------- recording
 
 def records(session, row):
-    """Is this call recorded on our server? Our own phones always are (for rehearsals); customers only when they were
-    told in the agent's first sentence (setting `ai_call_record`). Never Claude's calls: Twilio does their talking."""
+    """Is this call recorded on our server? Our own phones always are (for rehearsals); customers when the setting
+    `ai_call_record` is on (the script's own wording tells them). Never Claude's calls: Twilio does their talking."""
     if row.call is None or row.by_claude:
         return False
-    return call_agent.recorded(row) or row.call.to_number in claude_calls.own_phones(session)
+    return app_settings.load(session)["ai_call_record"] or row.call.to_number in claude_calls.own_phones(session)
 
 
 def recording_path(conversation_id):

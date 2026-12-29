@@ -36,7 +36,7 @@ Under the script's own fields, **AI instructions** holds every other text the AI
 * Words like `{company}` or `{first_name}` are filled in when the call starts. **Words you can use** lists them.
 * Names such as `end_call` and `send_report` are the actions the AI can use. Keep them, or it can't hang up or note the report.
 * Keep the sentence that it is an AI assistant: in the EU people must be told. If it is gone you get a warning when you save.
-* Without the words "This call is recorded." calls to customers are not recorded.
+* **When customers are recorded** can say it in your own words, for example "This call is recorded for training purposes."
 
 ## Talk to it
 
@@ -82,7 +82,7 @@ Under **Live** at the top of the page you see every AI call while it happens: wh
 * Calls on which Claude itself talks can't be listened to.
 * **Recordings** are kept on our own server (no charge) and play on the conversation's page right after the call. They are deleted after 30 days.
   * Calls to **your own phones** are always recorded, and the agent says nothing about it.
-  * Calls to **customers** are recorded only if you tick *Record calls to customers too* under **Calling hours**. The agent then adds a few words to its first sentence: "this call is recorded". The law requires telling them (in Ireland and the UK, and some US states need everybody's agreement), so customers are never recorded without that sentence.
+  * Calls to **customers** are recorded only if you tick *Record calls to customers too* under **Calling hours**. The agent then tells them in its first sentence, in the words of the script's **When customers are recorded** text. The law requires telling them (in Ireland and the UK, and some US states need everybody's agreement): keep that text in every script you use for recorded calls.
 * **Hang up** ends the call at once.
 * When the call is over, the result and what the agent did stay there until the next call. The lists below renew themselves.
 * It shows calls started by anybody, planned calls and calls by Claude too.

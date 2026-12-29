@@ -424,7 +424,7 @@ def test_every_prompt_can_be_changed_left_out_and_brought_back(db):
 
 def test_prompts_are_checked(db):
     for prompts, problem in (({"nonsense": "x"}, "no prompt called"), ({"style": "Hi {frist_name}"}, "does not know {frist_name}"),
-                             ({"style": "x" * 10001}, "too long"), ({"style": call_prompts.RECORDED}, "only under")):
+                             ({"style": "x" * 10001}, "too long")):
         with pytest.raises(ValueError, match=problem):
             call_agent.save_script(db, {**SCRIPT, "prompts": prompts})
     assert call_prompts.warnings(None) == []
@@ -436,12 +436,12 @@ def test_what_we_fill_in_is_not_filled_in_again(db):
     assert "Say {company} and {problems}" in call_agent.build_brief(db, script)
 
 
-def test_not_told_is_not_recorded(db):
-    told = new_script(db)
-    assert call_prompts.RECORDED in call_agent.build_brief(db, told, phone=True, record=True)
-    for i, prompts in enumerate(({"recording": "- Be brief."}, {"rules": "- You are an AI."})):
-        brief = call_agent.build_brief(db, new_script(db, name=f"s{i}", prompts=prompts), phone=True, record=True)
-        assert call_prompts.RECORDED not in brief and "the sound is not recorded" in brief
+def test_recording_notice_in_own_words(db):
+    script = new_script(db, prompts={"recording": "- This call is recorded for training purposes."})
+    brief = call_agent.build_brief(db, script, phone=True, record=True)
+    assert "recorded for training purposes" in brief and "the sound is not recorded" not in brief
+    brief = call_agent.build_brief(db, script, phone=True, record=False)
+    assert "recorded for training purposes" not in brief and "the sound is not recorded" in brief
 
 
 def test_own_directions_and_tools_reach_the_model(db, key, monkeypatch):

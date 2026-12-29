@@ -160,7 +160,7 @@ Tool answers during a call (`after_...` in `call_prompts`) say what will happen 
 (their sound sets the clock, ours is placed where it starts, an interruption drops what was not played) and writes one
 8 kHz WAV to `RECORDINGS_DIR/<agent_calls id>.wav` (volume `recordings`, shared with web) when the call ends; files older
 than `RECORDING_DAYS` are deleted then. Who: `agent_phone.records` - our own phones always, silently; customers only with
-setting `ai_call_record`, and then `call_prompts.RECORDED` is in the brief so the agent says so first. Played by
+setting `ai_call_record`, and then the script's "recording" text (any wording) is in the brief so the agent says so first. Played by
 `/calls/agent/tests/<id>/recording.wav`.
 
 **Listening in** (`static/agent-listen.js`): the panel signs a one-minute ticket (`agent_phone.listen`, audited), the browser

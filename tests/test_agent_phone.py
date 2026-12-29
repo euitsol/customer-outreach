@@ -13,7 +13,7 @@ from starlette.testclient import TestClient
 
 from app import caller, config, settings as app_settings
 from app.channels import voice
-from app.crm import agent_phone, call_agent, claude_calls, people as people_svc
+from app.crm import agent_phone, call_agent, call_prompts, claude_calls, people as people_svc
 from app.crm.calls import CallBlocked
 from app.models import AgentCall, AuditLog, Company, Task
 from app.voice_agent import phone
@@ -270,7 +270,7 @@ def test_who_is_recorded(db, script, twilio, monkeypatch):  # noqa: F811
     monkeypatch.setattr(claude_calls, "check_hours", lambda *a: None)
     rehearsal = agent_phone.start(db, script, own_phone=OWN)
     db.commit()
-    assert agent_phone.records(db, rehearsal) and not call_agent.recorded(rehearsal)       # silently
+    assert agent_phone.records(db, rehearsal) and call_prompts.RECORDED not in rehearsal.brief  # silently
     assert "Record" not in twilio.placed[-1]                                                   # Twilio does not record
     rehearsal.turn = "over"
     db.commit()

@@ -51,8 +51,8 @@ GROUPS = [
                "- Never ask for passwords, card numbers or other sensitive details.\n"
                "- If they say no twice, thank them and end the call.", (*BRIEF_FIELDS, "recording", "stop")),
         Prompt("recording", "When customers are recorded",
-               f"Only used when recording customers is switched on. Keep the words \"{RECORDED}\": without them the call is not "
-               "recorded.",
+               "Only used when recording customers is switched on. Word it as you like, for example \"This call is recorded "
+               "for training purposes.\"",
                f"- {RECORDED} Say so briefly in your first sentence too, for example \"... calling for {{company}}, this call is "
                "recorded.\" Do not dwell on it. If they don't want that, apologise and end the call."),
         Prompt("stop", "When they ask to stop", "mark_do_not_call is the action that saves it; end_call hangs up.",
@@ -252,9 +252,6 @@ def clean(changes):
         if unknown:
             allowed = ", ".join(f"{{{f}}}" for f in prompt.fields) or "none"
             raise ValueError(f"The prompt \"{prompt.title}\" does not know {{{unknown[0]}}}. Words it can fill in: {allowed}.")
-        if key != "recording" and RECORDED in value:
-            raise ValueError(f"Write \"{RECORDED}\" only under \"{PROMPTS['recording'].title}\": that text is used only on calls "
-                             "that really are recorded.")
         kept[key] = value
     return kept
 
