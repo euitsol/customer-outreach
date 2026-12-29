@@ -17,7 +17,7 @@ from sqlalchemy import func
 from app import config, settings as app_settings
 from app.channels import voice
 from app.clock import utcnow
-from app.crm import audit, call_agent, calls, normalize, people as people_svc
+from app.crm import audit, call_agent, call_prompts, calls, normalize, people as people_svc
 from app.crm.calls import CallBlocked
 from app.models import AgentCall, Person
 
@@ -219,9 +219,9 @@ def start(session, script, person=None, own_phone=None, opening=None, company=No
                     user_id=actor.user_id if actor is not None else None, call_id=call.id, turn="dialling", status="live",
                     ticket_hash="", brief=call_agent.build_brief(session, script, company, claude=True, person=person),
                     voice=script.voice, language=script.language, max_minutes=script.max_minutes, transcript=[], actions=[])
-    # who is calling, and that it is an AI, is said by the server: it can't be forgotten or talked away
-    _add(row, "agent", f"Hello, this is an AI assistant calling for {script.caller_company}. "
-                       + " ".join((opening or script.opening).split())[:MAX_SAY])
+    # who is calling, and that it is an AI, is said by the server: Claude can't forget it or talk it away
+    hello = call_prompts.fill(script.prompts, "claude_hello", company=script.caller_company)
+    _add(row, "agent", " ".join(f"{hello} {' '.join((opening or script.opening).split())[:MAX_SAY]}".split()))
     session.add(row)
     session.flush()
     try:
@@ -349,7 +349,7 @@ def heard(session, conversation_id, text):
     _add(row, "person", text or SILENCE)
     silent = [line["text"] for line in row.transcript if line["who"] == "person"][-MAX_SILENCES:]
     if silent == [SILENCE] * MAX_SILENCES:
-        goodbye = "I can't hear you, so I will end the call here. Goodbye."
+        goodbye = call_prompts.text(row.script.prompts if row.script else None, "claude_silence")
         _add(row, "agent", goodbye)
         _over(row, "other")
         return voice.say_goodbye(goodbye, row.language, _man(row))

@@ -228,6 +228,7 @@ open while you talk: leaving it ends the call.
 **AI agent.** *Calls > AI agent* is where you write call scripts for an AI caller and try them by talking to it in the
 browser. Pick a company and it knows the confirmed problems of that website. It is a test only: nobody is phoned, and
 sending the report or booking a callback is only written down. Each test keeps the text, the result and the reply time.
+*Edit script > AI instructions (system prompt)* shows every other text the AI is told, and lets you change it for that script.
 
 **Calls by the AI agent.** On the same page, *Let it phone* rings your own phone (a rehearsal) or a person whose permission
 for phone calls is recorded (person page > *Consent* > *Phone calls* > *grant*), within the *Calling hours* you set on the page. It knows their name, business, email

@@ -10,7 +10,7 @@ from starlette.testclient import TestClient
 
 from app import caller, config
 from app.clock import utcnow
-from app.crm import call_agent, people as people_svc
+from app.crm import call_agent, call_prompts, people as people_svc
 from app.db import SessionLocal
 from app.models import AgentCall, AuditLog, CallScript, Company, ConversationMessage, SiteCheck, Task
 from app.services import add_suppression
@@ -404,3 +404,77 @@ def test_pages(client, db, monkeypatch):
 
 def test_pages_need_a_login():
     assert app.test_client().get("/calls/agent").status_code == 302
+
+
+# ---------------------------------------------------------------------- the script's own prompts
+
+def test_every_prompt_can_be_changed_left_out_and_brought_back(db):
+    c = company_with_findings(db, "prompts.example")
+    script = new_script(db, prompts={"style": "# How to speak\r\nVery slowly.", "report": "", "extra": "Say {company} twice.",
+                                     "ending": call_prompts.PROMPTS["ending"].text, "time_up": " "})
+    assert script.prompts == {"style": "# How to speak\nVery slowly.", "report": "", "extra": "Say {company} twice."}
+    brief = call_agent.build_brief(db, script, c)
+    assert "Very slowly." in brief and "One or two short sentences" not in brief and "# The website report" not in brief
+    assert brief.index("Say EUITSols twice.") < brief.index("# Ending") and "\n\n\n" not in brief
+    call_agent.save_script(db, {**SCRIPT, "goal": "New"}, script=script)              # no prompts given: they stay
+    assert script.prompts["report"] == ""
+    call_agent.save_script(db, {**SCRIPT, "prompts": {"style": None}}, script=script)
+    assert script.prompts == {} and "One or two short sentences" in call_agent.build_brief(db, script, c)
+
+
+def test_prompts_are_checked(db):
+    for prompts, problem in (({"nonsense": "x"}, "no prompt called"), ({"style": "Hi {frist_name}"}, "does not know {frist_name}"),
+                             ({"style": "x" * 10001}, "too long"), ({"style": call_prompts.RECORDED}, "only under")):
+        with pytest.raises(ValueError, match=problem):
+            call_agent.save_script(db, {**SCRIPT, "prompts": prompts})
+    assert call_prompts.warnings(None) == []
+    assert len(call_prompts.warnings({"rules": "Be nice.", "claude_hello": "Hello.", "ending": ""})) == 6
+
+
+def test_what_we_fill_in_is_not_filled_in_again(db):
+    script = new_script(db, goal="Say {company} and {problems}")
+    assert "Say {company} and {problems}" in call_agent.build_brief(db, script)
+
+
+def test_not_told_is_not_recorded(db):
+    told = new_script(db)
+    assert call_prompts.RECORDED in call_agent.build_brief(db, told, phone=True, record=True)
+    for i, prompts in enumerate(({"recording": "- Be brief."}, {"rules": "- You are an AI."})):
+        brief = call_agent.build_brief(db, new_script(db, name=f"s{i}", prompts=prompts), phone=True, record=True)
+        assert call_prompts.RECORDED not in brief and "the sound is not recorded" in brief
+
+
+def test_own_directions_and_tools_reach_the_model(db, key, monkeypatch):
+    script = new_script(db, prompts={"start_test": "Start singing.", "tool_end_call": "Bye now.", "after_end_call": "Hush."})
+    call, ticket = call_agent.start_test(db, script)
+    db.commit()
+    model, given = FakeModel([0.1, ("tool", "1", "end_call", {"outcome": "other", "summary": "s"}), ("turn_end",)]), []
+    monkeypatch.setattr(caller, "GeminiSession", lambda *a: given.append(a) or model)
+    with TestClient(caller.app).websocket_connect(caller.PATH) as ws:
+        ws.send_json({"id": call.id, "ticket": ticket})
+        while ws.receive_json()["type"] != "ended":
+            pass
+    assert model.told == ["Start singing."] and model.answers[0][2] == {"result": "Hush."}
+    assert {t["name"]: t["description"] for t in given[0][1]}["end_call"] == "Bye now."
+
+
+def test_prompts_on_the_edit_page(client, db):
+    form = {**SCRIPT, **{f"prompt_{k}": p.text.replace("\n", "\r\n") for k, p in call_prompts.PROMPTS.items()}}
+    post(client, "/calls/agent/scripts/new", **form)
+    script = db.query(CallScript).one()
+    assert not script.prompts                                                       # nothing changed, nothing stored
+    url = f"/calls/agent/scripts/{script.id}"
+    page = client.get(url).get_data(as_text=True)
+    assert all(f'name="prompt_{k}"' in page for k in call_prompts.PROMPTS)
+    form["prompt_rules"] = "Never hang up."
+    got = post(client, "/calls/agent/scripts/preview", **form).get_json()
+    assert "Never hang up." in got["brief"]
+    db.expire_all()
+    assert not script.prompts and db.query(CallScript).count() == 1                  # a preview stores nothing
+    assert post(client, "/calls/agent/scripts/preview", **{**form, "goal": ""}).status_code == 400
+    assert post(client, url, **form).status_code == 302
+    assert "people must be told" in client.get("/calls/agent").get_data(as_text=True)
+    db.expire_all()
+    assert script.prompts == {"rules": "Never hang up."}
+    bad = post(client, url, **{**form, "prompt_style": "{oops}"}).get_data(as_text=True)
+    assert "does not know {oops}" in bad and "Never hang up." in bad                 # what was typed is kept

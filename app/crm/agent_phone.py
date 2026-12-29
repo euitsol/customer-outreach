@@ -15,14 +15,13 @@ import time
 from app import config, settings as app_settings
 from app.channels import voice
 from app.clock import utcnow
-from app.crm import activities, audit, call_agent, call_email, calls, claude_calls, people as people_svc, scheduled, sitechecks
+from app.crm import activities, audit, call_agent, call_email, call_prompts, calls, claude_calls, people as people_svc, scheduled, sitechecks
 from app.models import AgentCall
 
 AGENT = audit.Actor("system", label="AI agent")
 NO_SOUND = ("The call was answered, but its sound did not reach the AI agent. Check that the caller container runs and "
             "that /agent-audio is published (docs/OPERATIONS.md).")
 LISTEN_SECONDS = 60          # a listening ticket is used at once
-SORRY = "Sorry, I have a technical problem and have to end this call. Goodbye."
 
 
 def _rows(session):
@@ -137,7 +136,8 @@ def after(session, conversation_id):
         return voice.say_goodbye("", "en-GB")
     if row.status == "waiting":
         _fail(row, NO_SOUND)
-    return voice.say_goodbye(SORRY if row.error else "", row.language, row.voice == "Puck")
+    sorry = call_prompts.text(row.script.prompts if row.script else None, "say_sorry")
+    return voice.say_goodbye(sorry if row.error else "", row.language, row.voice == "Puck")
 
 
 def _fail(row, error):

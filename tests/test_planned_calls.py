@@ -464,6 +464,10 @@ def test_claude_plans_reviews_and_improves(db, script, twilio, mcp):  # noqa: F8
     full = mcp("get_ai_conversation", conversation_id=row.id, include_brief=True)
     assert full["transcript"] == [{"who": "person", "text": "Too expensive"}] and "Ann Kelly" in full["brief"]
     assert mcp("save_call_script", script_id=script.id, opening="It is free.", email_after=False)["email_after"] is False
+    changed = mcp("save_call_script", script_id=script.id, prompts={"style": "Slowly.", "extra": "Smile."})
+    assert changed["prompts"] == {"style": "Slowly.", "extra": "Smile."} and changed["warnings"] == []
+    assert mcp("save_call_script", script_id=script.id, prompts={"style": None})["prompts"] == {"extra": "Smile."}
+    assert "text" in mcp("list_call_scripts", include_prompts=True)["built_in_prompts"]["style"]
     assert mcp("delete_call_script", script_id=script.id)["deleted"] == script.id
     assert mcp("get_ai_conversation", conversation_id=row.id)["script"] is None
 

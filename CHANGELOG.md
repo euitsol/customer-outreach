@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Every instruction the AI caller gets can be changed** per script: *Calls > AI agent > Edit script > AI instructions (system
+  prompt)*. Rules, way of speaking, what it knows, directions during the call, the email writer and Claude's calls. Bring the
+  original back per text, and *See everything the AI is told* before saving. Claude can do it too (`save_call_script`,
+  `prompts`). Unchanged scripts get the same instructions as before. Migration v0014 (`call_scripts.prompts`).
 - AI calls that reach an answering machine or nobody are tried again after 3 days, at most twice more (both set under
   *Calling hours*). Migration v0013 (`planned_calls.attempt`, `followed_up`).
 - Planned calls: change the script of one call or of the ticked ones; the list has pages.

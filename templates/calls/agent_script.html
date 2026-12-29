@@ -4,6 +4,15 @@
 {% macro area(name, label, hint, rows, required=False) -%}
 <label class="field"><span class="lbl">{{ label }}</span><textarea name="{{ name }}" rows="{{ rows }}" {{ 'required' if required }}>{{ v[name] or '' }}</textarea><span class="small muted">{{ hint }}</span></label>
 {%- endmacro %}
+{% macro prompt(p) -%}
+<div class="prompt" data-prompt>
+  <div class="row"><label class="lbl" for="prompt_{{ p.key }}" style="margin:0">{{ p.title }}</label>
+    <span class="pill warn" data-changed {{ 'hidden' if not p.changed }}>changed</span>
+    <button type="button" class="btn btn-sm btn-ghost" data-reset {{ 'hidden' if not p.changed }}>Back to the original</button></div>
+  <textarea id="prompt_{{ p.key }}" name="prompt_{{ p.key }}" rows="{{ [[(p.text|length // 85) + p.text.count('\n') + 1, 2]|max, 16]|min }}" maxlength="10000" data-original="{{ p.original }}">{{ '\n' if p.text.startswith('\n') }}{{ p.text }}</textarea>
+  {% if p.hint %}<span class="small muted">{{ p.hint }}</span>{% endif %}
+</div>
+{%- endmacro %}
 {% block content %}
 <div class="page-head">
   <div><h1>{{ 'Edit script' if script_id else 'New script' }}</h1><div class="sub">What the agent talks about. {% if not script_id %}This is an example: change it to suit you.{% endif %}</div></div>
@@ -27,11 +36,26 @@
     </div>
     <label class="field" style="max-width:220px"><span class="lbl">Longest call (minutes)</span><input type="number" name="max_minutes" min="1" max="{{ max_minutes }}" value="{{ v.max_minutes }}"></label>
     <label class="check"><input type="checkbox" name="email_after" value="1" {{ 'checked' if v.email_after }}><span>After a phone call, write them an email about the conversation, unless they said no to everything. The agent tells them so. It waits in the <a href="{{ url_for('outbox.index') }}">Outbox</a> until you approve it.</span></label>
-    <div class="row"><button class="btn btn-primary">Save script</button></div>
+    <div>
+      <h2>AI instructions (system prompt)</h2>
+      <p class="small muted">Everything else the AI is told, for this script only. Change any text, or empty it to leave it out.
+        A text you don't change keeps getting our improvements. Words like <code>{company}</code> are filled in when the call starts.</p>
+      {% for g in prompt_groups %}{% set changed = g.prompts|selectattr('changed')|list|length %}
+      <details class="fold" {{ 'open' if changed }}><summary>{{ g.title }} <span class="small muted">({{ g.prompts|length }} texts{{ ', ' ~ changed ~ ' changed' if changed }})</span></summary>
+        <div class="stack"><div class="small muted">{{ g.hint }}</div>{% for p in g.prompts %}{{ prompt(p) }}{% endfor %}</div></details>
+      {% endfor %}
+      <details class="fold"><summary>Words you can use</summary>
+        <table class="tbl small"><tbody>
+          {% for word, what in prompt_words %}<tr><td><code>{{ '{' ~ word ~ '}' }}</code></td><td>{{ what }}</td></tr>{% endfor %}
+        </tbody></table></details>
+    </div>
+    <div class="row"><button class="btn btn-primary">Save script</button>
+      <button type="button" class="btn" id="preview-script" data-url="{{ url_for('call_agent.preview_script') }}">See everything the AI is told</button></div>
+    <div id="script-preview" hidden><div class="small muted" data-about></div><pre class="agent-brief preview"></pre></div>
   </form>
   <div class="stack">
     <div class="card card-pad small">
-      <h2>Always added for you</h2>
+      <h2>Added for you, unless you change it</h2>
       <ul style="padding-left:18px">
         <li>It says it is an AI assistant, and for whom, in its first sentence.</li>
         <li>If they ask not to be called, it apologises, notes it and ends the call.</li>
@@ -39,9 +63,11 @@
         <li>It knows the person's name and business, their email address, and how the last call went.</li>
         <li>It knows the confirmed problems of their website, with proof and date. A website that was not checked is checked before the call.</li>
       </ul>
+      <p>Change any of this under <b>AI instructions</b>. In the EU, people must be told that they talk to an AI, and nobody may be recorded without being told: keep those sentences.</p>
     </div>
     {% if script_id %}<form method="post" action="{{ url_for('call_agent.delete_script', script_id=script_id) }}" onsubmit="return confirm('Delete this script?')">{{ csrf_field() }}
       <button class="btn btn-sm">{{ icon('trash') }} Delete script</button></form>{% endif %}
   </div>
 </div>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='agent-script.js') }}?v=1"></script>{% endblock %}

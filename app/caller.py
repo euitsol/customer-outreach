@@ -13,6 +13,7 @@ A panel can listen to a phone call on this address too (`agent_phone.listen` giv
 sound of both sides, which is not kept anywhere.
 """
 import asyncio
+import functools
 import json
 import os
 import sys
@@ -100,8 +101,9 @@ def _in_session(work):
 def _join(call_id, ticket):
     def work(session):
         call = call_agent.join(session, call_id, ticket)
+        own = dict(call.script.prompts or {}) if call and call.script else {}
         return call and {"id": call.id, "brief": call.brief, "voice": call.voice, "language": call.language,
-                         "seconds": call.max_minutes * 60, "record": agent_phone.records(session, call)}
+                         "seconds": call.max_minutes * 60, "record": agent_phone.records(session, call), "prompts": own}
     return _in_session(work)
 
 
@@ -131,9 +133,10 @@ async def _talk(line, call, store=call_agent.finish):
     """The whole conversation; however it goes, its record is closed (`store`)."""
     talk, stopped, problem, feed = None, None, None, None
     try:
-        async with GeminiSession(call["brief"], call_agent.TOOLS, call["voice"], call["language"]) as model:
+        async with GeminiSession(call["brief"], call_agent.tools(call["prompts"]), call["voice"], call["language"]) as model:
             await line.show(type="ready")
-            talk = Conversation(line, model, call["seconds"], call_agent.rehearse_action)
+            talk = Conversation(line, model, call["seconds"], functools.partial(call_agent.rehearse_action, own=call["prompts"]),
+                                call["prompts"])
             feed = asyncio.create_task(_publish(talk, call["id"]))
             stopped = await talk.run()
             if stopped == "ended":

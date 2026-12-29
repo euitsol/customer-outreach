@@ -640,6 +640,7 @@ class CallScript(Base):
     language = Column(String(20), nullable=False, default="en-GB")
     max_minutes = Column(Integer, nullable=False, default=5)
     email_after = Column(Boolean, nullable=False, default=True)       # promise and send a summary email after a call
+    prompts = Column(JSONDict)                                        # own wording of the AI's instructions, see call_prompts
     created_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
     created_at = _created()
     updated_at = _updated()

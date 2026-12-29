@@ -14,13 +14,29 @@ The AI agent holds a spoken conversation about a topic you choose. First you **t
 4. Add what to talk about, questions to ask, answers when people object, and things it must never say.
 5. Choose a voice, the language and the longest call, then **Save script**.
 
-Some rules are always added, whatever you write:
+Some rules are added for you, unless you change them (see below):
 
 * It says in its first sentence that it is an AI assistant, and who it is calling for.
 * If someone asks not to be called again, it apologises, notes it and ends the call.
 * It only says what is in the script and the website check.
 * It knows the person's name and business and asks for them by name, and it knows how your last AI call with them went.
 * If the CRM has an email address for them, it asks whether that one is still right instead of asking for it. It only asks when there is none, or when the old one bounced.
+
+## Change the AI instructions (system prompt)
+
+Under the script's own fields, **AI instructions** holds every other text the AI is told: its rules, how it speaks, what it knows about the person, directions during the call, how the email afterwards is written, and calls by Claude. The changes count for this script only.
+
+1. Open a script and unfold a group, for example **Main instructions**.
+2. Change the text. To only add something, use **Your own extra instructions**.
+3. Press **See everything the AI is told** to read the whole result before you save.
+4. Press **Save script**, then test it in the browser or on your own phone.
+
+* Empty a text to leave it out. The texts under **During the call** can't be missed: empty brings back the original.
+* **Back to the original** undoes your changes to one text.
+* Words like `{company}` or `{first_name}` are filled in when the call starts. **Words you can use** lists them.
+* Names such as `end_call` and `send_report` are the actions the AI can use. Keep them, or it can't hang up or note the report.
+* Keep the sentence that it is an AI assistant: in the EU people must be told. If it is gone you get a warning when you save.
+* Without the words "This call is recorded." calls to customers are not recorded.
 
 ## Talk to it
 

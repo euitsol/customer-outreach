@@ -43,6 +43,9 @@ works only through the CRM connector.
 - **2 Follow-up after the report email**: for people who were sent the report. Checks it arrived, sums it up,
   asks once whether they need developers to look after the website and help get more customers online.
 
+The rest of what the AI is told can be changed per script too (Edit script > AI instructions; `save_call_script` with
+`prompts`).
+
 ## Never contact
 - Caroline Horgan (person 2133): not a customer.
 - Niamh Gibney (1659), Rachael Liston (1665), people 490 and 493: do not call.

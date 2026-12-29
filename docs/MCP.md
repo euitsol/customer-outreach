@@ -89,8 +89,8 @@ The server must be reachable over HTTPS.
 | `list_scheduled_emails` | read | What is waiting, sent, skipped, failed or cancelled; `draft`: written after an AI call, only you can approve it (Outbox) |
 | `update_scheduled_email` | **send** | Change the time, text or conditions of an email that is still waiting |
 | `cancel_scheduled_email` | write | Cancel one that is still waiting |
-| `list_call_scripts` | read | Call scripts, and the team's own phones that may always be rung |
-| `save_call_script` | write | Create or change a call script |
+| `list_call_scripts` | read | Call scripts, and the team's own phones that may always be rung; `include_prompts` adds the original of every AI instruction |
+| `save_call_script` | write | Create or change a call script; `prompts` changes the AI's instructions for it |
 | `delete_call_script` | write | Delete a call script and its planned calls |
 | `list_ai_conversations`, `get_ai_conversation` | read | What the AI agent and Claude said on calls and in tests: words, actions, outcome, reply time, the agent's instructions |
 | `plan_ai_calls` | **send** | The AI agent phones one or more people (or your own phone), now or at a time. People who have not agreed yet wait on the list until you record their yes in the panel |

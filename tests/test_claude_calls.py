@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import hmac
+import itertools
 import json
 from datetime import datetime
 
@@ -21,6 +22,9 @@ OWN = "+353870000001"
 MONDAY_NOON = datetime(2026, 11, 2, 12, 0)
 
 
+_SIDS = itertools.count(1)          # the calls stay in the database, and their ids are unique
+
+
 @pytest.fixture
 def twilio(monkeypatch):
     """Twilio's REST API: remembers what it was asked; `ended` answers like Twilio does after a hang-up."""
@@ -29,13 +33,12 @@ def twilio(monkeypatch):
         monkeypatch.setattr(config, name, value)
 
     class Fake:
-        placed, said, ended, n = [], [], False, 0
+        placed, said, ended = [], [], False
 
         def api(self, path, data):
             if not path:
-                Fake.n += 1
                 self.placed.append(data)
-                return {"sid": f"CAai{Fake.n}"}
+                return {"sid": f"CAai{next(_SIDS)}"}
             if self.ended:
                 raise voice.VoiceError("Twilio: Call is not in-progress.", code=21220)
             self.said.append(data.get("Twiml") or {"completed": "hung up"}[data["Status"]])

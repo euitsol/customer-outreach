@@ -10,6 +10,8 @@ import asyncio
 import re
 import time
 
+from app.crm import call_prompts
+
 GOODBYE_SECONDS = 6          # after end_call: longest silence before the line closes
 GOODBYE_LIMIT = 20           # ... and the longest goodbye
 GOODBYE_STARTS = 2.5         # a turn can end with end_call and the goodbye still follow: wait this long for it
@@ -27,8 +29,9 @@ MACHINE = re.compile(r"leave (a|your) (message|name)|after the (tone|beep)|voice
 
 
 class Conversation:
-    def __init__(self, line, model, max_seconds, act):
-        """`act(name, args)` -> (log entry or None, answer for the model)."""
+    def __init__(self, line, model, max_seconds, act, prompts=None):
+        """`act(name, args)` -> (log entry or None, answer for the model). `prompts`: the script's own texts."""
+        self.prompts = prompts
         self.line, self.model, self.max_seconds, self.act = line, model, max_seconds, act
         self.transcript, self.actions, self.delays = [], [], []
         self._turn_open = False
@@ -40,7 +43,7 @@ class Conversation:
         """Talk until the end. Returns how it stopped: ended | hung_up | time_limit. Raises ModelError."""
         self._started = time.monotonic()
         if not hasattr(self.line, "spoke_at"):
-            await self.model.tell("The call has just been answered. Greet them and begin.")
+            await self._direct("start_test")
         jobs = [asyncio.create_task(job()) for job in (self._listen, self._speak, self._clock)]
         greet = asyncio.create_task(self._greet()) if hasattr(self.line, "spoke_at") else None
         try:
@@ -58,6 +61,10 @@ class Conversation:
                 return job.result()
         raise results[0].exception()
 
+    async def _direct(self, key):
+        """A stage direction from the prompts."""
+        await self.model.tell(call_prompts.text(self.prompts, key))
+
     async def _greet(self):
         """On the phone the agent waits for their "hello", as a person calling would, instead of talking over it."""
         while True:
@@ -69,8 +76,7 @@ class Conversation:
             if spoke and now - self.line.last_loud >= HELLO_QUIET or not spoke and waited >= HELLO_SILENT \
                     or waited >= HELLO_LONGEST:
                 break
-        await self.model.tell("They have answered and said hello. Greet them and begin." if spoke else
-                              "The call has been answered, but nobody has spoken yet. Greet them and begin.")
+        await self._direct("start_hello" if spoke else "start_silent")
 
     async def _hang_up_on_machine(self, text):
         """A recorded greeting: end at once, saying nothing, as the brief asks. The model is not always quick enough."""
@@ -157,4 +163,4 @@ class Conversation:
                 return "time_limit"
             if not warned and now >= limit - WRAP_UP_SECONDS:
                 warned = True
-                await self.model.tell("Time is almost up. Finish your point, say goodbye and call end_call.")
+                await self._direct("time_up")

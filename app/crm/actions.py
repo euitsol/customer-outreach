@@ -968,23 +968,30 @@ def _script_view(s):
     return {"id": s.id, "name": s.name, "caller_company": s.caller_company, "goal": s.goal, "opening": s.opening,
             "talking_points": s.talking_points, "questions": s.questions, "objections": s.objections,
             "never_say": s.never_say, "voice": s.voice, "language": s.language, "max_minutes": s.max_minutes,
-            "email_after": s.email_after}
+            "email_after": s.email_after, "prompts": dict(s.prompts or {})}
 
 
-def list_call_scripts(session):
-    from app.crm import claude_calls
+def list_call_scripts(session, include_prompts=False):
+    from app.crm import call_prompts, claude_calls
     rows = session.query(CallScript).order_by(CallScript.name).all()
-    return {"scripts": [_script_view(s) for s in rows], "own_phones": claude_calls.own_phones(session)}
+    out = {"scripts": [_script_view(s) for s in rows], "own_phones": claude_calls.own_phones(session)}
+    if include_prompts:
+        out["built_in_prompts"] = {p.key: {"title": p.title, "hint": p.hint, "text": p.text, "fields": list(p.fields)}
+                                   for p in call_prompts.PROMPTS.values()}
+    return out
 
 
 def save_call_script(session, actor, script_id=None, **fields):
     """Create a script, or change the given fields of one."""
-    from app.crm import call_agent
+    from app.crm import call_agent, call_prompts
     script = _get(session, CallScript, script_id, "Call script") if script_id else None
+    if fields.get("prompts") is not None:                 # change the given texts, keep the script's others
+        fields["prompts"] = {**((script.prompts if script is not None else None) or {}), **fields["prompts"]}
     names = (*call_agent.TEXT_FIELDS, "voice", "language", "max_minutes", "email_after")
     data = {k: getattr(script, k) for k in names} if script is not None else {"email_after": True}
     data.update({k: v for k, v in fields.items() if v is not None})
-    return _script_view(call_agent.save_script(session, data, script=script, actor=actor))
+    script = call_agent.save_script(session, data, script=script, actor=actor)
+    return {**_script_view(script), "warnings": call_prompts.warnings(script.prompts)}
 
 
 def delete_call_script(session, actor, script_id):

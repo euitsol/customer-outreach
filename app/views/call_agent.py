@@ -8,7 +8,7 @@ from sqlalchemy.orm import selectinload
 from app import config, settings as app_settings
 from app.channels import voice
 from app.clock import utcnow
-from app.crm import agent_phone, call_agent, claude_calls, planned_calls, scheduled
+from app.crm import agent_phone, call_agent, call_prompts, claude_calls, planned_calls, scheduled
 from app.models import AgentCall, Call, CallScript, Company, Person, PlannedCall
 from app.views.common import actor, current_user, db, err, form_ids, get_or_404, int_arg, ok, paginate, settings_now
 
@@ -357,24 +357,45 @@ def recording(call_id):
     return send_file(path, mimetype="audio/wav", conditional=True, max_age=0)
 
 
+def _typed_script():
+    """The script form, with the prompts under their own keys. A page without them leaves a script's prompts alone."""
+    data = request.form.to_dict()
+    data["prompts"] = {k: data[f"prompt_{k}"] for k in call_prompts.PROMPTS if f"prompt_{k}" in data} or None
+    return data
+
+
+@bp.route("/calls/agent/scripts/preview", methods=["POST"])
+def preview_script():
+    """Everything the agent would be told, with the script as it is typed now."""
+    try:
+        brief, example = call_agent.preview(db(), _typed_script())
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(brief=brief, example=example)
+
+
 @bp.route("/calls/agent/scripts/new", methods=["GET", "POST"])
 @bp.route("/calls/agent/scripts/<int:script_id>", methods=["GET", "POST"])
 def script(script_id=None):
     sess = db()
     row = get_or_404(CallScript, script_id) if script_id else None
-    values = row or call_agent.EXAMPLE
+    values, own = row or call_agent.EXAMPLE, row.prompts if row else None
     if request.method == "POST":
+        typed = _typed_script()
         try:
-            row = call_agent.save_script(sess, request.form, script=row, user=current_user(), actor=actor())
+            row = call_agent.save_script(sess, typed, script=row, user=current_user(), actor=actor())
             sess.commit()
             ok("Script saved.")
+            for warning in call_prompts.warnings(row.prompts):
+                err(warning)
             return redirect(url_for("call_agent.index", script_id=row.id))
         except ValueError as e:
             sess.rollback()
             err(str(e))
-            values = request.form                       # keep what was typed
+            values, own = typed, typed["prompts"]       # keep what was typed
     return render_template("calls/agent_script.html", script_id=script_id, v=values, voices=call_agent.VOICES,
-                           languages=call_agent.LANGUAGES, max_minutes=call_agent.MAX_MINUTES)
+                           languages=call_agent.LANGUAGES, max_minutes=call_agent.MAX_MINUTES,
+                           prompt_groups=call_prompts.form(own), prompt_words=call_prompts.WORDS)
 
 
 @bp.route("/calls/agent/scripts/<int:script_id>/delete", methods=["POST"])

@@ -39,6 +39,7 @@ outside tests (any SQLite URL works for experiments).
 | IMAP replies / bounces | `app/reply_checker.py` |
 | Voice calls (softphone): token + TwiML / approve, log, progress / page / browser | `app/channels/voice.py` / `app/crm/calls.py` / `app/views/calls.py` / `static/calls.js` |
 | Phone calls by the AI agent: start, stop, tasks afterwards / the email afterwards (draft until approved) / planned / phone sound | `app/crm/agent_phone.py` (rules: `claude_calls.approve`) / `app/crm/call_email.py` + `scheduled.approve` / `app/crm/planned_calls.py` (worker) / `app/voice_agent/phone.py` |
+| Every text the AI caller is told (built-in wording, a script's own version) | `app/crm/call_prompts.py` |
 | AI calling agent: scripts, brief, tools / live audio process / Gemini + conversation / page / browser | `app/crm/call_agent.py` / `app/caller.py` / `app/voice_agent/` / `app/views/call_agent.py` / `static/agent.js`, `agent-mic.js` |
 | Phone calls on which Claude talks (MCP): who may be called, turns, ending / Twilio REST + TwiML / webhooks | `app/crm/claude_calls.py` / `app/channels/voice.py` / `app/views/webhooks.py` (`/voice/ai/...`) |
 | WhatsApp API + webhook parsing | `app/channels/whatsapp.py`; processing in `app/crm/conversations.py` |

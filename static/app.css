@@ -510,6 +510,10 @@ details.fold[open] > summary { margin-bottom: 8px; }
 .said.agent { margin-right: 24px; }
 .said.action { background: var(--good-soft); color: var(--good); border-color: transparent; }
 .agent-brief { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; margin-top: 8px; }
+.prompt .row { gap: 8px; margin-bottom: 4px; }
+.prompt [hidden] { display: none; }
+.prompt textarea { width: 100%; }
+pre.agent-brief.preview { max-height: 520px; overflow: auto; }
 .agent-phone { border-top: 1px solid var(--border); padding-top: 14px; }
 .chip-drop { border: 0; background: none; color: inherit; cursor: pointer; font: inherit; padding: 0 2px; }
 .live-call { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-top: 10px; }

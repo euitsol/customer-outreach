@@ -21,6 +21,7 @@ app/
     media.py           message attachments: allowed types, store an upload, public address
     conversations.py   inbox threads, inbound email & WhatsApp, outbound send (email / WhatsApp)
     calls.py           softphone calls: approve + log a call, Twilio progress, call log
+    call_prompts.py    every text the AI caller is told: built-in wording, own version per script, checks
     call_agent.py      AI calling agent: scripts, the brief, its tools (only written down in a test), tickets, test log
     claude_calls.py    phone calls on which Claude talks over MCP: who an AI may call (`approve`), turns, ending
     call_email.py      the email after an AI call: standard text, better one by the text model, rehearsal view
@@ -120,7 +121,7 @@ person by phone) → `calls.ring_targets` (browser identities + forwarding numbe
 `/calls/<id>/answered` → the dial result at `/webhooks/twilio/voice/status` → `calls._record_incoming`.
 
 **AI agent test** (`views/call_agent` → `crm/call_agent` → `app/caller.py`): `POST /calls/agent/start` builds the brief
-(script + fixed honesty and opt-out rules + confirmed website problems), stores it on an `agent_calls` row and returns
+(script + the texts of `call_prompts`, or the script's own version of them + confirmed website problems), stores it on an `agent_calls` row and returns
 a one-time ticket → the browser (`static/agent.js`) opens the WebSocket `/agent-audio` of the `caller` container and
 sends the ticket as its first message → `call_agent.join` (once, within two minutes) → `GeminiSession` +
 `Conversation` pass sound both ways (16 kHz PCM up, 24 kHz down), stop playback when the person interrupts and write
@@ -149,7 +150,7 @@ The two processes only share the database row. No answer in 27 seconds: Twilio a
 **Start and machines** (`voice_agent/conversation.py`): on a phone line (it has `spoke_at`) the agent is told to begin only
 after their hello (`HELLO_*`), unless it already answered by itself. A recorded greeting heard in the first
 `MACHINE_WINDOW` seconds, before the agent said `MACHINE_WORDS` words, ends the call at once as `voicemail` (`MACHINE`).
-Tool answers during a call (`call_agent._ANSWERS`) say what will happen afterwards, never that it was done.
+Tool answers during a call (`after_...` in `call_prompts`) say what will happen afterwards, never that it was done.
 
 **Trying again** (`planned_calls.follow_up`, run by the worker with `run_due`): a planned call that ended as `voicemail` or
 `no_answer` gets a new planned call `ai_retry_days` later (same script, `attempt` + 1), at most `ai_retry_times` more;
@@ -159,7 +160,7 @@ Tool answers during a call (`call_agent._ANSWERS`) say what will happen afterwar
 (their sound sets the clock, ours is placed where it starts, an interruption drops what was not played) and writes one
 8 kHz WAV to `RECORDINGS_DIR/<agent_calls id>.wav` (volume `recordings`, shared with web) when the call ends; files older
 than `RECORDING_DAYS` are deleted then. Who: `agent_phone.records` - our own phones always, silently; customers only with
-setting `ai_call_record`, and then `call_agent.RECORDED` is in the brief so the agent says so first. Played by
+setting `ai_call_record`, and then `call_prompts.RECORDED` is in the brief so the agent says so first. Played by
 `/calls/agent/tests/<id>/recording.wav`.
 
 **Listening in** (`static/agent-listen.js`): the panel signs a one-minute ticket (`agent_phone.listen`, audited), the browser

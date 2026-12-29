@@ -438,10 +438,11 @@ async def set_campaign_status(campaign_id: int, status: str, ctx: Context) -> di
 # ---------------------------------------------------------------------- phone calls
 
 @server.tool(annotations=READ)
-async def list_call_scripts(ctx: Context) -> dict:
+async def list_call_scripts(ctx: Context, include_prompts: bool = False) -> dict:
     """The team's call scripts (goal, opening, talking points, objections, things never to say) and `own_phones`: the
-    team's own numbers, which may always be rung to try a script."""
-    return await run(ctx, "read", actions.list_call_scripts)
+    team's own numbers, which may always be rung to try a script. A script's `prompts` are the AI instructions it words
+    differently; include_prompts adds `built_in_prompts`, the original of every one with its key."""
+    return await run(ctx, "read", actions.list_call_scripts, include_prompts)
 
 
 @server.tool(annotations=WRITE)
@@ -450,15 +451,18 @@ async def save_call_script(ctx: Context, script_id: int | None = None, name: str
                            talking_points: str | None = None, questions: str | None = None,
                            objections: str | None = None, never_say: str | None = None, language: str | None = None,
                            max_minutes: int | None = None, voice: str | None = None,
-                           email_after: bool | None = None) -> dict:
+                           email_after: bool | None = None, prompts: dict[str, str | None] | None = None) -> dict:
     """Create a call script (name, caller_company, goal and opening are required) or, with script_id, change only the
     fields given. `opening` is said right after "Hello, this is an AI assistant calling for <caller_company>.", which
-    is always added. language: en-GB or en-US. max_minutes: 1 to 10. voice: Kore, Zephyr (women) or Puck (man).
-    email_after: tell them about, and send, an email about the conversation after a phone call (default true)."""
+    is added by itself. language: en-GB or en-US. max_minutes: 1 to 10. voice: Kore, Zephyr (women) or Puck (man).
+    email_after: tell them about, and send, an email about the conversation after a phone call (default true).
+    prompts: this script's own wording of the AI's instructions, {key: text}, only the ones to change; null brings the
+    original back, "" leaves it out. Keys and originals: list_call_scripts(include_prompts=true). Tell the user the
+    `warnings` that come back."""
     return await run(ctx, "write", actions.save_call_script, script_id, name=name, caller_company=caller_company,
                      goal=goal, opening=opening, talking_points=talking_points, questions=questions,
                      objections=objections, never_say=never_say, language=language, max_minutes=max_minutes, voice=voice,
-                     email_after=email_after)
+                     email_after=email_after, prompts=prompts)
 
 
 @server.tool(annotations=DESTRUCTIVE)
