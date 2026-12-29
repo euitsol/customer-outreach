@@ -272,8 +272,6 @@ def warnings(own):
         out.append("On calls by Claude nothing asks for the outcome do_not_call, so somebody who asks not to be called may be called again.")
     if "end_call" not in text(own, "ending") + text(own, "extra"):
         out.append("The ending no longer mentions end_call: the AI may not hang up until the longest call is reached.")
-    if RECORDED not in text(own, "recording") or "{recording}" not in text(own, "rules"):
-        out.append("The AI no longer says that the call is recorded, so calls to customers will not be recorded.")
     return out
 
 

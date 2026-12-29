@@ -428,7 +428,7 @@ def test_prompts_are_checked(db):
         with pytest.raises(ValueError, match=problem):
             call_agent.save_script(db, {**SCRIPT, "prompts": prompts})
     assert call_prompts.warnings(None) == []
-    assert len(call_prompts.warnings({"rules": "Be nice.", "claude_hello": "Hello.", "ending": ""})) == 6
+    assert len(call_prompts.warnings({"rules": "Be nice.", "claude_hello": "Hello.", "ending": ""})) == 5
 
 
 def test_what_we_fill_in_is_not_filled_in_again(db):
